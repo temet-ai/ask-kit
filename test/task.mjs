@@ -74,6 +74,11 @@ const until = async (fn, ms = 10_000) => {
   const c = modernClient(env);
   const found = await c.request("server/discover");
   assert.deepEqual(found.result.capabilities.extensions, { [TASKS]: {} }, "the server says it supports tasks");
+  const info = found.result._meta?.["io.modelcontextprotocol/serverInfo"];
+  const { version } = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+  assert.deepEqual([info?.name, info?.title, info?.version], ["ask", "ask-kit", version], "the server names the release that is running");
+  const listed = (await c.request("tools/list")).result.tools;
+  assert.equal(listed.find((t) => t.name === "ask")?.title, "Ask", "the tool has a title a client can show");
   const t0 = Date.now();
   const { result: task } = await c.ask({ question: "who is on duty at Cable Street?" });
   assert.equal(task.resultType, "task");

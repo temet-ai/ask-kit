@@ -23,7 +23,7 @@ import { buildChains, classify, lookupsOf, shapeOf } from "./gaps.mjs";
 const lookupChains = { buildChains, classify, lookupsOf, shapeOf };
 import { loadDomain } from "./domains.mjs";
 import { makeAskKit } from "./kitcall.mjs";
-import { ROOT, STATE_ROOT, callerSession, loadConfig, slug } from "./config.mjs";
+import { ROOT, STATE_ROOT, VERSION, callerSession, loadConfig, slug } from "./config.mjs";
 import { reviewOf, REVIEW_META } from "./review.mjs";
 import { ERROR_META } from "./shots.mjs";
 import { makeQuote, quotesPath, readQuotes } from "./quotes.mjs";
@@ -526,7 +526,7 @@ function helpText() {
 // ---- MCP surface ----
 
 const server = new McpServer(
-  { name: `ask-${DOMAIN.name}`, version: "0.1.0" },
+  { name: `ask-${DOMAIN.name}`, version: VERSION },
   { instructions: INNER ? DOMAIN.replInstructions : DOMAIN.serverInstructions },
 );
 

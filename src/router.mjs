@@ -19,7 +19,7 @@ import crypto from "node:crypto";
 import os from "node:os";
 import fs from "node:fs";
 import path from "node:path";
-import { CONFIG_FILE, ROOT, STATE_ROOT, callerSession, loadConfig, resolveKey, saveConfig, slug } from "./config.mjs";
+import { CONFIG_FILE, ROOT, STATE_ROOT, VERSION, callerSession, loadConfig, resolveKey, saveConfig, slug } from "./config.mjs";
 import { indexDomain, loadDomain } from "./domains.mjs";
 import { API_PRESETS } from "./providers.mjs";
 import { parseDo } from "./shots.mjs";
@@ -45,6 +45,8 @@ const SENT_OFF =
 // Claude Code loads a tool marked alwaysLoad into context at the start of a session, and passes a
 // result of up to maxResultSizeChars (500,000 is its ceiling) on whole.
 const TOOL_META = { "anthropic/alwaysLoad": true, "anthropic/maxResultSizeChars": 500_000 };
+// Who answers: the release that is running, and a title a client's server list can show.
+const SERVER_INFO = { name: "ask", title: "ask-kit", version: VERSION, websiteUrl: "https://github.com/temet-ai/ask-kit" };
 // Claude Code cuts the description of a tool loaded upfront, and the server's instructions, at this
 // many characters. It does not cut the input schema.
 const DESCRIPTION_LIMIT = 4096;
@@ -468,10 +470,11 @@ export const NOT_SET_UP =
 
 function serveNotSetUp() {
   serveStdio(() => {
-    const server = new McpServer({ name: "ask", version: "0.1.0" });
+    const server = new McpServer(SERVER_INFO);
     server.registerTool(
       "ask",
       {
+        title: "Ask",
         _meta: TOOL_META,
         description: "Ask a question in plain words and get a short answer with its evidence, from a cheap investigator working outside your context. ask-kit is not set up on this machine yet; calling this says how to set it up.",
         inputSchema: { question: z.string().optional().describe("The question or request") },
@@ -786,7 +789,7 @@ export async function serveRouter() {
   const told = describeAsk({ enabled, DOMAINS, aliasLine, capLines, tasks: Boolean(afterMs) });
   const build = () => {
     const server = new McpServer(
-      { name: "ask", version: "0.1.0" },
+      SERVER_INFO,
       {
         capabilities: { extensions: { [TASKS_EXT]: {} } },
         // The domains are named in the tool's description and described in its `about` parameter; these words stay the same for every set of kits.
@@ -800,6 +803,7 @@ export async function serveRouter() {
     server.registerTool(
       "ask",
       {
+        title: "Ask",
         description: told.description,
         _meta: TOOL_META,
         inputSchema: {

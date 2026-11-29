@@ -11,6 +11,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+// The version every ask-kit MCP server reports in its server info.
+export const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version;
 export const HOME = os.homedir();
 export const WIN = process.platform === "win32";
 // Linux and macOS: XDG folders (~/.config, ~/.local/state), as most CLIs use on both.
