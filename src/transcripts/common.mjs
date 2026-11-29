@@ -86,7 +86,8 @@ export function head(file, bytes = 256 * 1024) {
  * Session metadata for a list of files, read once per file version and kept in
  * STATE_ROOT/index/<source>.json. `readMeta(file)` reads one file's metadata.
  */
-export function indexed(source, files, readMeta) {
+// `version`: an adapter that changes what readMeta returns raises it, so cached rows are read again.
+export function indexed(source, files, readMeta, { version } = {}) {
   const dir = path.join(STATE_ROOT, "index");
   const file = path.join(dir, `${source}.json`);
   let cache = {};
@@ -105,7 +106,7 @@ export function indexed(source, files, readMeta) {
     }
     const hit = cache[f];
     let meta;
-    if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) meta = hit.meta;
+    if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size && hit.v === version) meta = hit.meta;
     else {
       changed = true;
       try {
@@ -114,7 +115,7 @@ export function indexed(source, files, readMeta) {
         meta = null;
       }
     }
-    next[f] = { mtimeMs: st.mtimeMs, size: st.size, meta };
+    next[f] = { mtimeMs: st.mtimeMs, size: st.size, meta, ...(version != null ? { v: version } : {}) };
     if (meta) out.push({ source, file: f, size: st.size, updatedAt: new Date(st.mtimeMs).toISOString(), ...meta });
   }
   if (changed || Object.keys(cache).length !== Object.keys(next).length) {

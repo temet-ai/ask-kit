@@ -1,17 +1,23 @@
 export const meta = {
   purpose:
     "Exact text anywhere in the transcripts, tool output included: error messages, versions, ids, file names, commands. Words must all appear in one event; pass regex for a pattern.",
-  params: { query: "words", regex: "a RegExp source instead of words, optional", hours: "window, default 24*30 (the same as find-sessions)", session: "one session, optional", project: "optional", source: "optional", roles: "e.g. ['tool_result'], optional", max: "default 40" },
+  params: { query: "words", regex: "a RegExp source instead of words, optional", since: "window: hours back (a number) or an ISO date, default 24*30 (the same as find-sessions; `hours` is read the same way)", session: "one session, optional", project: "optional", source: "optional", roles: "e.g. ['tool_result'], optional", max: "default 40" },
   returns: "{window:{since}, total, complete, scanned, searched?, older?, hits:[{source,session,project,i,ts,role,tool,snippet}]}",
-  example: 'await scripts.run("grep", { query: "EADDRINUSE", hours: 72 })',
+  example: 'await scripts.run("grep", { query: "EADDRINUSE", since: 72 })',
 };
 
-export default async function ({ history }, { query, regex, hours = 24 * 30, session, project, source, roles, max = 40 }) {
+// The window as history.grep takes it, and as the result names it: a number is hours back.
+export const windowOf = (since) => (typeof since === "number" ? new Date(Date.now() - since * 3600_000).toISOString().slice(0, 10) : String(since));
+
+// `since` is the window's name everywhere else (history.grep, the instructions); it was ignored here,
+// so `since: "2026-11-28"` searched 30 days. `hours` is the older name of the same thing.
+export default async function ({ history }, { query, regex, since, hours, session, project, source, roles, max = 40 }) {
   if (!query && !regex) throw new Error("grep needs `query` or `regex`");
-  const hits = await history.grep(regex ? new RegExp(regex, "i") : query, { since: session ? undefined : hours, session, project, source, roles, max });
+  const window = since ?? hours ?? 24 * 30;
+  const hits = await history.grep(regex ? new RegExp(regex, "i") : query, { since: session ? undefined : window, session, project, source, roles, max });
   return {
     // Said in every result, so an answer that counts things knows which period it counted.
-    window: session ? { session } : { since: new Date(Date.now() - hours * 3600_000).toISOString().slice(0, 10) },
+    window: session ? { session } : { since: windowOf(window) },
     total: hits.total,
     complete: hits.complete,
     scanned: hits.scanned,

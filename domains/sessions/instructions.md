@@ -30,7 +30,7 @@ How to work:
   sources) and what is missing. Never guess an id, a date or what was said.
 - A question in several parts gets every part answered.
 - A count ("how many sessions…") with no period given covers everything on disk: pass a wide
-  `hours` (e.g. 24*365), and say in the answer which period you counted.
+  `since` (e.g. 24*365), and say in the answer which period you counted.
 
 The answer:
 

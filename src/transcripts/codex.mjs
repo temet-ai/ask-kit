@@ -32,7 +32,9 @@ function meta(file) {
     } catch {
       continue;
     }
-    if (r.type === "session_meta") {
+    // A subagent's or a fork's rollout repeats its parent's session_meta after its own: the first
+    // one is this file's. Taking the last gave a dozen files the parent's id.
+    if (r.type === "session_meta" && !id) {
       id = r.payload?.id ?? r.payload?.session_id ?? id;
       cwd = r.payload?.cwd ?? cwd;
       startedAt = r.payload?.timestamp ?? r.timestamp;
@@ -45,6 +47,10 @@ function meta(file) {
     if (id && title) break;
   }
   if (!id) return null;
+  // A resumed thread written to a new file, rollout-<ts>-<thread id>_<segment id>.jsonl, carries the
+  // thread's id in its session_meta: the segment's own id tells it from the thread's first file.
+  const segment = path.basename(file).match(/_([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.jsonl$/);
+  if (segment) id = segment[1];
   return { id, cwd, project: cwd ? path.basename(cwd) : null, startedAt, title, originator };
 }
 
@@ -131,7 +137,8 @@ export const adapter = {
   label: "Codex",
   where: () => path.join(home(), "sessions"),
   available: () => fs.existsSync(path.join(home(), "sessions")),
-  sessions: () => indexed("codex", files(), meta),
+  // version 2: ids from the first session_meta and the segment's file name.
+  sessions: () => indexed("codex", files(), meta, { version: 2 }),
   events,
   usage,
 };

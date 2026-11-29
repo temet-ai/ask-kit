@@ -18,7 +18,7 @@ export const domain = {
   makeGlobals: ({ push, config }) => ({ history: makeHistory({ sources: config.sources, push }), cite }),
   prime:
     "Get ready to answer questions about past coding-agent sessions. Call the `help` tool, then run one repl cell: " +
-    '`(await scripts.run("recent", { hours: 24 })).total`. Then reply with the single word: ready',
+    '`(await scripts.run("recent", { since: 24 })).total`. Then reply with the single word: ready',
   answerRules:
     "\n\nAnswer from the transcripts. Answer first, short; cite every fact as `<source> <session id prefix> #<event>` " +
     "(cite() formats it), and say what you searched and did not find.",
@@ -27,7 +27,7 @@ export const domain = {
     '- Which session did or discussed X: `await scripts.run("find-sessions", { topic: "X" })`\n' +
     '- What happened in a session: `await scripts.run("session-digest", { session: id })`\n' +
     '- Exact text anywhere (errors, versions, names, ids): `await scripts.run("grep", { query: "text", since: 72 })`\n' +
-    '- Sessions in a time window or project: `await scripts.run("recent", { hours: 48, project: "name" })`\n' +
+    '- Sessions in a time window or project: `await scripts.run("recent", { since: 48, project: "name" })`\n' +
     '- What a session ran and what failed: `await scripts.run("session-tools", { session: id })`\n' +
     '- Files a session changed: `await scripts.run("session-changes", { session: id })`\n' +
     "Return only the fields you need from each cell (a few hundred characters), keeping the rest in variables.\n\n",
