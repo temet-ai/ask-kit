@@ -17,8 +17,8 @@ export const meta = {
     warm: "true: only bring the map up to date and say how big it is",
   },
   returns:
-    "text: a `Code map:` line (tree, files, when built; then STALE or PARTIAL lines when so), `Not found` and `Not shown` lists, then per name `## name defined`, `implemented by`, `callers`, `written`, `used`, `in files the map does not cover`; per range what it defines and calls",
-  example: 'await scripts.run("map", { names: ["InvoiceWorker", "retry_limit"], callers: 3 })',
+    "one string, not an object (log or slice it; it has no `.text`): a `Code map:` line (tree, files, when built; then STALE or PARTIAL lines when so), `Not found` and `Not shown` lists, then per name `## name defined`, `implemented by`, `callers`, `written`, `used`, `in files the map does not cover`; per range what it defines and calls",
+  example: 'console.log(await scripts.run("map", { names: ["InvoiceWorker", "retry_limit"], callers: 3 }))',
 };
 
 const MAX_NAMES = 12;

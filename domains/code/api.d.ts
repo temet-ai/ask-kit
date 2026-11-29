@@ -10,18 +10,19 @@ declare const repo: {
   // ignores (node_modules, build output) are skipped, except when `path` points into them (path: "node_modules/some-package").
   rg(pattern: string, o?: { fixed?: boolean; ignoreCase?: boolean; word?: boolean; context?: number;
     glob?: string | string[]; type?: string | string[]; path?: string; hidden?: boolean; max?: number }):
-    Promise<Hit[] & { total: number; complete: boolean }>;
+    Promise<Hit[] & { total: number; complete: boolean; cut?: string }>; // cut: more output than one search reads
   // ast-grep: search by code shape, not text. `$X` matches one node, `$$$` any number. lang: rust,
   // ts, tsx, js, python, go... (inferred from the file when omitted). vars holds what each $X matched.
   sg(pattern: string, o?: { lang?: string; glob?: string | string[]; path?: string; max?: number }):
     Promise<{ file: string; line: number; text: string; vars: Record<string, string> }[] & { total: number; complete: boolean }>;
-  files(glob?: string | string[], o?: { path?: string; hidden?: boolean; max?: number }): Promise<string[] & { total: number; complete: boolean }>;
+  files(glob?: string | string[], o?: { path?: string; hidden?: boolean; max?: number }): Promise<string[] & { total: number; complete: boolean; cut?: string }>;
   // Lines from..to (1-based, inclusive, at most 400), numbered "N\tline". `lines` is the file's length.
   read(file: string, o?: { from?: number; to?: number }): { file: string; from: number; to: number; lines: number; text: string };
   // Any git command, run in the repository. Returns stdout; throws on a non-zero exit.
   git(sub: string, ...args: string[]): Promise<string>;
   // git in the repository that holds another folder: repo.at("/path/to/other").git("log", "-3").
   at(folder: string): { root: string; git(sub: string, ...args: string[]): Promise<string> };
+  // write, edit and run only when the caller asked for a change (act: true); otherwise they throw.
   // Write a whole file (folders are created).
   write(file: string, text: string): { file: string; bytes: number };
   // Replace `from` with `to`: exactly one occurrence, or all of them with { all: true }. Throws when not found.

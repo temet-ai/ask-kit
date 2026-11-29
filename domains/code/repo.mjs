@@ -5,21 +5,34 @@ import fs from "node:fs";
 import path from "node:path";
 import { rgPath } from "../../src/platform.mjs";
 
-function exec(cmd, args, { cwd, maxBuffer = 32 << 20, timeoutMs = 60_000 } = {}) {
+// `partial`: resolve {out, cut} instead of the output, and when the output passes maxBuffer keep
+// what was read (cut: true) instead of failing: a search of a large tree answers with its first rows.
+function exec(cmd, args, { cwd, maxBuffer = 32 << 20, timeoutMs = 60_000, partial = false } = {}) {
   // ripgrep: the system's, or the one bundled with ask-kit.
   const bin = cmd === "rg" ? rgPath() : cmd;
   if (!bin) return Promise.reject(new Error("ripgrep is not installed and the bundled copy is missing: reinstall ask-kit (npm install) or install rg"));
   return new Promise((resolve, reject) => {
     execFile(bin, args, { cwd, maxBuffer, timeout: timeoutMs, encoding: "utf8" }, (err, stdout, stderr) => {
+      if (partial && err?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") {
+        // The last line may be cut in the middle: drop it.
+        const out = String(stdout ?? "");
+        resolve({ out: out.slice(0, out.lastIndexOf("\n") + 1), cut: true });
+        return;
+      }
       // rg and ast-grep exit 1 for "no matches", which is an answer, not a failure.
       if (err && !((cmd === "rg" || cmd === "ast-grep") && err.code === 1)) {
         reject(new Error(`${cmd} ${args.slice(0, 6).join(" ")}: ${(stderr || err.message).slice(0, 400)}`));
         return;
       }
-      resolve(stdout);
+      resolve(partial ? { out: stdout, cut: false } : stdout);
     });
   });
 }
+
+// A glob that matches every path (`*`, `**`, `**/*`) also matches the folders git ignores, and a
+// ripgrep glob overrides the ignore rules: `files("*")` listed every file under target/. It means
+// "all files", so it is left out.
+const globsOf = (glob) => [].concat(glob ?? []).filter((g) => g && !/^(\.\/)?(\*\*?\/?)+$/.test(String(g)));
 
 // What a repository client keeps in an ask that did not ask for a change (act: true): searches,
 // reads and the git commands that only read. write, edit and run throw, and say so.
@@ -31,6 +44,11 @@ const GIT_WRITES = /^(--output|--open-files-in-pager|-O|--ext-diff)/;
 export const offInThisAsk = (what) =>
   `${what} is off in this ask: the caller did not ask for a change (act: true), so nothing was changed. ` +
   "Answer what you can, and say that the change needs `ask` with act: true. Do not look for another way to make it.";
+
+// What a read-only ask reached for with run (ls, wc -l, pwd, a script that parses a file) and has without it.
+const readInstead = (r) =>
+  ` To read without running a program: ${r}.read(file) (its \`lines\` is the line count; on a folder it lists what the folder holds),` +
+  ` ${r}.files(glob, { path }) for the files under a folder, ${r}.rg to search, ${r}.root for the folder this is, read-only ${r}.git.`;
 
 /** `repo` with no way to change anything: write, edit and run throw; git runs only commands that read. */
 export function readOnly(repo, name = "repo") {
@@ -49,7 +67,7 @@ export function readOnly(repo, name = "repo") {
       throw new Error(offInThisAsk(`${name}.edit`));
     },
     run: async () => {
-      throw new Error(offInThisAsk(`${name}.run`));
+      throw new Error(offInThisAsk(`${name}.run`) + (repo.read ? readInstead(name) : ""));
     },
   };
 }
@@ -145,19 +163,24 @@ export function makeRepo({ root, push, noteMissing = false }) {
       if (o.ignoreCase) args.push("-i");
       if (o.word) args.push("-w");
       if (o.context) args.push("-C", String(o.context));
-      for (const g of [].concat(o.glob ?? [])) args.push("-g", g);
+      for (const g of globsOf(o.glob)) args.push("-g", g);
       for (const t of [].concat(o.type ?? [])) args.push("-t", t);
       if (o.hidden) args.push("--hidden");
       if (await aimedAtIgnored(o.path)) args.push("--no-ignore");
       // Always a path: with none, rg reads stdin (a pipe here) and waits on it.
       args.push("-e", pattern, "--", ...(o.hidden ? [inside(o.path).rel] : everywhere(o.path)));
-      const out = await exec("rg", args, { cwd: ROOT });
+      const { out, cut } = await exec("rg", args, { cwd: ROOT, partial: true });
       const max = o.max ?? 200;
       const hits = [];
       let total = 0;
       for (const line of out.split("\n")) {
         if (!line) continue;
-        const ev = JSON.parse(line);
+        let ev;
+        try {
+          ev = JSON.parse(line);
+        } catch {
+          continue;
+        }
         if (ev.type !== "match" && ev.type !== "context") continue;
         if (ev.type === "match") total++;
         if (hits.length >= max) continue;
@@ -169,7 +192,8 @@ export function makeRepo({ root, push, noteMissing = false }) {
         });
       }
       note("rg", pattern, started, total);
-      return Object.assign(hits, { total, complete: total <= max });
+      // cut: more output than a search keeps; `total` counts only what was read.
+      return Object.assign(hits, { total, complete: !cut && total <= max, ...(cut ? { cut: "more matches than one search reads: narrow it with path or glob" } : {}) });
     },
 
     /**
@@ -208,14 +232,15 @@ export function makeRepo({ root, push, noteMissing = false }) {
       const gone = missing(o.path);
       if (gone) return Object.assign([gone], { total: 0, complete: false, missing: gone });
       const args = ["--files"];
-      for (const g of [].concat(glob ?? []).filter(Boolean)) args.push("-g", g);
+      for (const g of globsOf(glob)) args.push("-g", g);
       if (o.hidden) args.push("--hidden");
       if (await aimedAtIgnored(o.path)) args.push("--no-ignore");
       args.push("--", ...(o.hidden ? [inside(o.path).rel] : everywhere(o.path)));
-      const list = [...new Set((await exec("rg", args, { cwd: ROOT })).split("\n").filter(Boolean).map((f) => f.replace(/^\.\//, "")))].sort();
+      const { out, cut } = await exec("rg", args, { cwd: ROOT, partial: true });
+      const list = [...new Set(out.split("\n").filter(Boolean).map((f) => f.replace(/^\.\//, "")))].sort();
       note("files", glob ?? "*", started, list.length);
       const max = o.max ?? 2000;
-      return Object.assign(list.slice(0, max), { total: list.length, complete: list.length <= max });
+      return Object.assign(list.slice(0, max), { total: list.length, complete: !cut && list.length <= max, ...(cut ? { cut: "more files than one listing reads: narrow it with path or glob" } : {}) });
     },
 
     /** Lines `from`..`to` of a file (1-based, inclusive), numbered; at most 400 lines. */

@@ -13,8 +13,8 @@ export const meta = {
     path: "folder to search, optional",
     budget: "characters the result may take, default 3900 (a REPL result is clipped at 4000 unless the cell is sent with a larger maxChars); what does not fit is named with the call that reads it",
   },
-  returns: "text: per name, `file:from-to` with numbered lines, then uses as `file:line [in definition] text`; a 'Not shown' list says what is left and how to read it. null when the question names nothing that is in the repository",
-  example: 'await scripts.run("lookup", { names: ["InvoiceWorker", "retry_limit"] })',
+  returns: "one string, not an object (log or slice it; it has no `.text`): per name, `file:from-to` with numbered lines, then uses as `file:line [in definition] text`; a 'Not shown' list says what is left and how to read it. null when the question names nothing that is in the repository",
+  example: 'console.log(await scripts.run("lookup", { names: ["InvoiceWorker", "retry_limit"] }))',
 };
 
 const DEF = /^\s*(?:export\s+)?(?:default\s+)?(?:pub(?:\([^)]*\))?\s+)?(?:async\s+|unsafe\s+|static\s+|abstract\s+)*(?:fn|struct|enum|trait|impl|mod|function|class|interface|type|def|func|const|let|var)\b\s*\*?\s*[\w$<]/;

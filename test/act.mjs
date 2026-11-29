@@ -130,6 +130,8 @@ const code = await loadDomain("code");
 const cro = code.makeGlobals({ push: () => {}, config: {} }).repo;
 assert.throws(() => cro.write("ro.txt", "x"), /repo\.write is off in this ask/);
 await assert.rejects(cro.run("node", "-v"), /repo\.run is off in this ask/);
+// It names what reads instead: sessions ran ls, wc -l and pwd in read-only asks and lost the cell.
+await assert.rejects(cro.run("wc", "-l", "roster.txt"), /repo\.read\(file\) \(its `lines` is the line count; on a folder it lists/);
 assert.match(await cro.git("show", "--stat", "HEAD"), /roster\.txt/);
 assert.equal(typeof code.makeGlobals({ push: () => {}, config: {}, act: true }).repo.write("rw.txt", "x").bytes, "number");
 fs.rmSync(path.join(roster, "rw.txt"));

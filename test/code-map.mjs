@@ -118,6 +118,13 @@ try {
 
   // Callers through two levels, implementations, writers, a range of lines, a glob of names.
   const text = await mapScript({ repo }, { names: ["ringBell", "Tower", "Patroller", "Patrol", "Guild", "retries", "messages"], callers: 2, budget: 20000 });
+  // map and lookup answer with one string, and say so: investigators read `.text` off it and logged undefined.
+  assert.equal(typeof text, "string");
+  assert.equal(typeof (await lookup({ repo }, { names: ["ringBell"] })), "string");
+  for (const meta of [(await import("../domains/code/scripts/map.mjs")).meta, (await import("../domains/code/scripts/lookup.mjs")).meta]) {
+    assert.match(meta.returns, /^one string, not an object .*no `\.text`/);
+    assert.match(meta.example, /^console\.log\(await scripts\.run\(/);
+  }
   assert.match(text, /^Code map: tree [0-9a-f]{10}, 8 files \(js 2, go 1, python 1, rust 1, sql 1, ts 1\), built \d{4}-\d\d-\d\d \d\d:\d\d UTC\./);
   assert.match(text, /## ringBell callers, 2 level\(s\)[^\n]*\nsrc\/watch\.mjs:21 \[in Watch\.patrol 18-25\] ringBell\(quote\);\n {2}src\/watch\.mjs:33 \[in nightShift 32-34\] return watch\.patrol\("Treacle Mine Road"\);/);
   assert.match(text, /crates\/clacks\/src\/lib\.rs:11 SemaphoreTower implements Tower/);
