@@ -61,6 +61,8 @@ its sources, the calls that change things (`acts`) and the commands it runs at i
 | [tmux](https://github.com/temet-ai/ask-kit-tmux) | tmux: sessions, windows and panes, what runs in a pane and what it shows, which pane has an error, the config; sends keys and manages panes when asked | `tmux` |
 | [omarchy](https://github.com/temet-ai/ask-kit-omarchy) | Omarchy: its version and updates, which `omarchy` command does a job, themes, which file to edit and what differs from the defaults, whether an app follows its conventions | Omarchy (Linux) |
 | [imagegen](https://github.com/temet-ai/ask-kit-imagegen) | makes and edits images with Codex's built-in `image_gen` in a long-lived Codex thread that keeps its style and earlier images; which images were made, from which prompt, and where | `codex` (logged in), `node` |
+| [screens](https://github.com/temet-ai/ask-kit-screens) | captures running native apps on Hyprland (herdr-app, Quickshell panels, TUIs, any window) as frames and short clips, at an exact size on a temporary output that is undone afterwards; checks the frames for blank screens, cut-off text, low contrast and frozen stretches, and against a taste file | `hyprctl`, `grim`, `ffmpeg`, `tesseract` |
+| [temet-work](https://github.com/temet-ai/ask-kit-temet-work) | temet-work, the agent-work daemon: the queue and what each issue waits on, an issue's pull requests and decisions, which agents run and what one's terminal shows, the settings a role gets; plans, readies, reviews and holds when asked | `temet-work` |
 
 ## Who can make a kit change something
 
