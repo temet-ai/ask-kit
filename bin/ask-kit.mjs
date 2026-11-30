@@ -61,7 +61,7 @@ async function main() {
       const { detect } = await import("../src/setup/detect.mjs");
       const { questions } = await import("../src/setup/questions.mjs");
       const d = await detect();
-      return print({ found: summary(d), ...questions(d), existing: d.existing?.config ?? null, answerFormat: "ask-kit apply <file> takes {sources, clients, investigator, extras, domains, keys}" });
+      return print({ found: summary(d), ...questions(d), existing: d.existing?.config ?? null, answerFormat: "ask-kit apply <file> takes {sources, clients, investigator, extras, domains, keys, settings}" });
     }
     case "apply": {
       const src = positional[0];
@@ -309,6 +309,12 @@ async function wizard() {
   const answers = { keys: {} };
   try {
     for (const q of qs) {
+      if (q.type === "text") {
+        console.log(`\n${q.question}\n  ${q.why}`);
+        const [kit, key] = [q.id.slice("settings.".length, q.id.lastIndexOf(".")), q.id.slice(q.id.lastIndexOf(".") + 1)];
+        ((answers.settings ??= {})[kit] ??= {})[key] = (await rl.question("  > ")).trim();
+        continue;
+      }
       if (!q.options.length) {
         answers[q.id] = q.type === "multi" ? [] : null;
         continue;
@@ -498,6 +504,7 @@ async function doctor() {
   const r = await makeRouter(c);
   for (const [cap, w] of Object.entries(r.caps)) console.log(`  capability ${cap}: ${w.top}${Object.entries(w.byCover).filter(([, d]) => d !== w.top).map(([x, d]) => `; ${x}: ${d}`).join("")}`);
   for (const n of r.hidden) console.log(`  hidden ${n}: ${r.skipped[n]}`);
+  for (const [n, why] of Object.entries(r.skipped)) if (!r.hidden.includes(n)) console.log(`  ✗ left out ${n}: ${why}`);
   for (const t of r.ties) console.log(`  ✗ tie: ${t.message}`);
   if (r.ties.length) process.exitCode = 1;
 }
@@ -533,9 +540,10 @@ async function kitCommand() {
         if (e.code !== "ENOENT") throw e;
       }
       fs.symlinkSync(dir, dest, "dir");
-      enable(m.name, { from: dir });
+      const c = enable(m.name, { from: dir });
       (await import("../src/agentsmd.mjs")).writeAgentsMd();
-      return print({ linked: m.name, dir, at: dest, next: `Restart the agents so \`ask\` lists it; changes in ${dir} load on the next question. Then: ask-kit kit test ${m.name}` });
+      const needs = kits.missingSettings(dest, c);
+      return print({ linked: m.name, dir, at: dest, ...(needs.length ? { needs } : {}), next: `${needs.length ? `${kits.needsLine(m.name, needs)} ` : ""}Restart the agents so \`ask\` lists it; changes in ${dir} load on the next question. Then: ask-kit kit test ${m.name}` });
     }
     case "enable":
     case "disable": {

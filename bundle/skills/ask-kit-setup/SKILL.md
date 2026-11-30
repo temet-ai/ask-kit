@@ -52,6 +52,9 @@ in your words where it helps the choice.
   `"<preset>:<model id>"`, e.g. `"openrouter:qwen/qwen4-max"`.
 - An option list can be empty (no agent found for `clients`, say). Say so and ask whether to
   continue without it.
+- A `settings.<kit>.<KEY>` question is free text: a kit that is turned on needs that setting
+  before `ask` offers it. Put the answer under `settings` (`{"notes": {"NOTES_DIR": "~/notes"}}`);
+  an empty answer turns that kit off.
 
 ## 3. Show the plan, then apply
 
@@ -65,7 +68,8 @@ Write the answers to a temporary JSON file:
   "extras": ["claude-cli:haiku"],
   "router": "investigator",
   "domains": ["sessions", "code"],
-  "keys": {}
+  "keys": {},
+  "settings": {}
 }
 ```
 

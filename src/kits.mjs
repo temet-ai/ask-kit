@@ -11,7 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parse as parseToml } from "smol-toml";
-import { CONFIG_DIR, ROOT, STATE_ROOT, expand, slug } from "./config.mjs";
+import { CONFIG_DIR, CONFIG_FILE, ROOT, STATE_ROOT, expand, slug } from "./config.mjs";
 import { makeRepo, readOnly } from "../domains/code/repo.mjs";
 import { which } from "./platform.mjs";
 import { checkProvides } from "./capabilities.mjs";
@@ -624,6 +624,43 @@ async function scriptExamples(dirs) {
         const { meta } = await import(pathToFileURL(path.join(d, f)).href);
         if (meta?.example) out.push(`- ${String(meta.purpose ?? "").split(/[.:]/)[0]}: \`${meta.example}\``);
       } catch {}
+    }
+  }
+  return out;
+}
+
+/**
+ * The settings a kit needs and does not have here (not in the environment, not in the config):
+ * [{key, about, secret}]. One a `detect` command finds is not missing. Nothing is run.
+ */
+export function missingSettings(dir, config) {
+  const m = readManifest(dir);
+  const have = resolveSettings(m, config, process.cwd(), { detect: false });
+  return (m.settings ?? []).filter((s) => s.required && !have[s.key] && !s.detect).map((s) => ({ key: s.key, ...(s.about ? { about: s.about } : {}), ...(s.secret ? { secret: true } : {}) }));
+}
+
+/** What to do about a kit's missing settings, for the agent that installed it. */
+export function needsLine(name, needs) {
+  const asked = needs.filter((s) => !s.secret).map((s) => s.key);
+  const env = needs.filter((s) => s.secret).map((s) => s.key);
+  return [
+    `\`ask\` leaves ${name} out until it has ${needs.map((s) => s.key).join(" and ")}.`,
+    asked.length ? `Ask the user for ${asked.join(" and ")} (what each is: \`needs\`) and write ${asked.length > 1 ? "them" : "it"} to domains.${name}.settings in ${CONFIG_FILE}.` : "",
+    env.length ? `${env.join(" and ")} ${env.length > 1 ? "are secrets" : "is a secret"}: the user sets ${env.length > 1 ? "them" : "it"} in the environment the agents start with.` : "",
+  ].filter(Boolean).join(" ");
+}
+
+/** The kits the config turns on that `ask` leaves out on this machine, and why: {name: why}. Nothing is run. */
+export function kitsLeftOut(config) {
+  const out = {};
+  for (const [n, d] of Object.entries(config?.domains ?? {})) {
+    const dir = d?.enabled === false ? null : findKit(n);
+    if (!dir) continue;
+    try {
+      const why = kitIndex(dir, { config }).unavailable;
+      if (why) out[n] = why;
+    } catch (e) {
+      out[n] = String(e?.message ?? e).split("\n")[0];
     }
   }
   return out;

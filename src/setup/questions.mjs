@@ -9,7 +9,10 @@
 //     extras: ["<choice id>", ...],           more backends a caller may pick with backend:
 //     router: "investigator" | "keywords" | "<choice id>",   what picks the investigator for a question
 //     domains: ["sessions", "code"],
-//     keys: { "<preset>": {env} | {file, var} | {value} } }   only for an API without a key found
+//     keys: { "<preset>": {env} | {file, var} | {value} },   only for an API without a key found
+//     settings: { "<kit>": { "<KEY>": "<value>" } } }   a setting a kit needs; "" turns the kit off
+import { loadConfig } from "../config.mjs";
+import { findKit, missingSettings } from "../kits.mjs";
 import { AGENTS, AGENT_CLIS, API_PRESETS } from "../providers.mjs";
 
 /** Every model choice this machine could use, best first. id is "<kind or preset>:<model>". */
@@ -138,8 +141,35 @@ export function questions(d) {
       ],
       suggested: ["sessions", "code"],
     },
+    ...settingQuestions(d.existing?.config),
   ];
   return { questions: qs, suggested: Object.fromEntries(qs.map((q) => [q.id, q.suggested])) };
+}
+
+/**
+ * A kit the config turns on that cannot run until it is given a setting: one text question per
+ * setting, answered in `settings`. A secret is not asked for: it belongs in the environment, and
+ * `ask-kit doctor` names it.
+ */
+export function settingQuestions(config) {
+  try {
+    config ??= loadConfig({ required: false });
+  } catch {}
+  const qs = [];
+  for (const [kit, d] of Object.entries(config?.domains ?? {})) {
+    const dir = d?.enabled === false ? null : findKit(kit);
+    if (!dir) continue;
+    for (const s of missingSettings(dir, config).filter((s) => !s.secret))
+      qs.push({
+        id: `settings.${kit}.${s.key}`,
+        type: "text",
+        question: `The ${kit} kit needs ${s.key}${s.about ? `: ${s.about}` : ""}. What is it?`,
+        why: `\`ask\` leaves ${kit} out until ${s.key} is set. An empty answer turns ${kit} off.`,
+        options: [],
+        suggested: null,
+      });
+  }
+  return qs;
 }
 
 /** Asked only when the chosen API has no key on this machine. */

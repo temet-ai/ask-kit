@@ -8,7 +8,7 @@ import path from "node:path";
 import { CONFIG_DIR, STATE_ROOT, loadConfig, saveConfig } from "./config.mjs";
 import { which } from "./platform.mjs";
 import { writeAgentsMd } from "./agentsmd.mjs";
-import { MANIFEST, readManifest } from "./kits.mjs";
+import { MANIFEST, missingSettings, needsLine, readManifest } from "./kits.mjs";
 import { providersOf, providesOfName, tiesOf } from "./capabilities.mjs";
 
 // Kits carry the topic `ask-kit`; `ask-kit-domain` (the older domain.mjs form) is still listed.
@@ -134,7 +134,9 @@ async function addKits(r, dir, commit, kitDirsFound, { yes }) {
   }
   saveConfig(config);
   writeAgentsMd();
-  out.next = `Restart the agents so \`ask\` lists the new kit, then: ask-kit kit test ${out.installed[0].name}`;
+  const needs = Object.fromEntries(out.installed.map((k) => [k.name, missingSettings(k.dir, config)]).filter(([, n]) => n.length));
+  if (Object.keys(needs).length) out.needs = needs;
+  out.next = `${Object.entries(needs).map(([n, s]) => `${needsLine(n, s)} `).join("")}Restart the agents so \`ask\` lists the new kit, then: ask-kit kit test ${out.installed[0].name}`;
   return out;
 }
 

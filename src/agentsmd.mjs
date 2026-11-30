@@ -6,9 +6,17 @@ import fs from "node:fs";
 import path from "node:path";
 import { CONFIG_DIR, CONFIG_FILE, KEYS_FILE, ROOT, STATE_ROOT, loadConfig } from "./config.mjs";
 import { domainDirs, listDomains } from "./domains.mjs";
-import { kitDirs } from "./kits.mjs";
+import { kitDirs, kitsLeftOut } from "./kits.mjs";
 
 export const AGENTS_MD = path.join(CONFIG_DIR, "AGENTS.md");
+
+const leftOut = (c) => {
+  try {
+    return kitsLeftOut(c);
+  } catch {
+    return {};
+  }
+};
 
 export function agentsMd() {
   let c = null;
@@ -23,6 +31,7 @@ export function agentsMd() {
         `- Investigator models (backend names): ${Object.entries(c.backends?.list ?? {}).map(([n, b]) => `${n}${n === c.backends.default ? " (default)" : ""} = ${b.kind}${b.preset ? ` ${b.preset}` : ""}${b.model ? ` ${b.model}` : ""}`).join("; ")}`,
         `- Domains: ${Object.entries(c.domains ?? {}).map(([n, d]) => `${n}${d.enabled === false ? " (off)" : ""}${d.backend ? ` on ${d.backend}` : ""}`).join(", ")}`,
         `- Router: ${c.router === false ? "keyword rules (router: false)" : `one-word call to ${c.router?.backend ?? c.backends?.default}`}`,
+        ...Object.entries(leftOut(c)).map(([n, why]) => `- Left out of \`ask\` here: ${n} (${why})`),
       ].join("\n")
     : "Not set up yet. Run the setup conversation below.";
   return `# ask-kit
@@ -70,7 +79,8 @@ Match the request to one of these. Show the user what will change before changin
 - **Set up, or change what it uses** (models, transcripts, agents, domains): run
   \`ask-kit questions\`, ask the user the questions it prints (options, suggestion and why
   included), write the answers as JSON, show \`ask-kit apply <file> --dry-run\`, then apply. The
-  ask-kit-setup skill has the details. Restart the agents afterwards so they load \`ask\`.
+  ask-kit-setup skill has the details. Restart the agents afterwards so they load \`ask\`. A kit
+  left out for a setting it needs (under Now) is one of those questions.
 - **Ask something from the shell**: \`ask-kit ask [--domain sessions|code] [--backend name] "question"\`;
   \`--continue\` follows up.
 - **Check it**: \`ask-kit doctor\`.

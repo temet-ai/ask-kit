@@ -91,6 +91,11 @@ export function plan(answers, d, { dry = false } = {}) {
   for (const n of asked) domains[n] = { ...(domains[n] ?? {}), enabled: true };
   // Unticked in a conversation that offered them: off, with what else the domain had kept.
   if (answers.domains) for (const n of ["sessions", "code"]) if (!asked.includes(n) && domains[n]) domains[n] = { ...domains[n], enabled: false };
+  for (const [kit, given] of Object.entries(answers.settings ?? {}))
+    for (const [key, v] of Object.entries(given ?? {})) {
+      const value = String(v ?? "").trim();
+      domains[kit] = value ? { ...(domains[kit] ?? {}), settings: { ...(domains[kit]?.settings ?? {}), [key]: value } } : { ...(domains[kit] ?? {}), enabled: false };
+    }
   const kept = old.router?.backend && mergedList[old.router.backend] ? old.router : null;
   const router =
     answers.router === "keywords" ? false
