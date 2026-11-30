@@ -32,7 +32,8 @@ const FILES = [
   [/\.(pdf|docx?|pptx?|odt)$/i, ["files"]],
   [/\/node_modules\/|\/\.cargo\/registry\/|\/site-packages\//, ["deps"]],
   [/\/Cargo\.(toml|lock)$|\/(clippy|rustfmt)\.toml$/, ["rust"]],
-  [/\/(tests?|__tests__|specs?|test-results|coverage)\/|[._-](test|spec)\.\w+$|\/test_\w+\.py$|\/(jest|vitest|playwright)\.config\.\w+$|\/junit[\w.-]*\.xml$/, ["tests"]],
+  // What a test run left behind. A test's own source is code: reading it is not asking whether the tests pass.
+  [/\/(test-results|coverage|\.nyc_output|playwright-report)\/|\/junit[\w.-]*\.xml$/, ["tests"]],
 ];
 const SCRATCH = /\/tool-results\/|\/\.cache\/tmp\/|\/scratchpad\//;
 
@@ -147,6 +148,10 @@ const SEARCHES = /^(rg|grep|egrep|fgrep|ag|ack|ast-grep|sg)$/;
 // Options of a search that take a value, so the value is not the pattern or a place.
 const VALUED = /^(-[egtTmABCfMd]|--(regexp|glob|type|type-not|max-count|after-context|before-context|context|file|max-depth|max-columns|lang|rule|include|exclude|color|colour))$/;
 
+// What the shell fills in or runs ($HOME, $(...), `...`, a loop's body) and a script's inline code:
+// the investigator cannot read them, so a question that carries them says nothing.
+const SHELLISH = /[$`\n;|&<>(){}]/;
+
 /** A search pattern as words a question can carry: regex syntax out, alternatives apart. */
 function termsOf(pattern) {
   return String(pattern ?? "")
@@ -173,7 +178,7 @@ export function subjectsOf(tool, input, l, cwd = null) {
   const term = (t) => termsOf(t).forEach((v) => out.push({ k: "term", v }));
   const place = (p) => {
     const v = shown(p, cwd);
-    if (v && v !== ".") out.push({ k: "place", v });
+    if (v && v !== "." && !(tool === "Bash" && SHELLISH.test(v))) out.push({ k: "place", v });
   };
   if (/^(Read|NotebookRead)$/.test(tool)) place(i.file_path ?? i.notebook_path);
   else if (tool === "Grep") {
@@ -197,7 +202,10 @@ export function subjectsOf(tool, input, l, cwd = null) {
       }
       return xs;
     };
-    if (l.read || !["file", "git"].includes(l.fam)) out.push({ k: "cmd", v: clip(words.join(" "), 80) });
+    if (l.read || !["file", "git"].includes(l.fam)) {
+      const cmd = words.join(" ");
+      if (!SHELLISH.test(cmd)) out.push({ k: "cmd", v: clip(cmd, 80) });
+    } else if (/^(echo|printf)$/.test(h)) return out; // the text it prints names no place
     else if (SEARCHES.test(h) || (h === "git" && words.includes("grep"))) {
       const e = words.findIndex((x) => x === "-e" || x === "--regexp");
       const rest = free(h === "git" ? words.indexOf("grep") + 1 : 1);

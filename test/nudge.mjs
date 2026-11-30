@@ -148,7 +148,8 @@ for (const [command, want, extra] of [
   [three("git show HEAD:src/a.mjs"), "code"],
   [three("cargo tree"), "rust"],
   ["cat Cargo.toml crates/watch/Cargo.toml; head Cargo.lock; cat crates/night/Cargo.toml", "rust"],
-  ["cat test/rota.mjs; rg -n assert test/watch.test.mjs; head src/post.spec.ts", "tests"],
+  ["cat test/rota.mjs; rg -n assert test/watch.test.mjs; head src/post.spec.ts", "code"], // a test's source is code
+  ["cat test-results/rota.json; ls coverage/; head junit-watch.xml", "tests"], // what a test run left
   [three("sqlite3 watch.db 'select * from rota'"), "sqlite"],
   ["ls -l data/watch.sqlite; stat data/rota.db; file data/night.sqlite3", "sqlite"],
   ["tail -50 /srv/watch/night.log; rg ERROR /var/log/watch/day.log.1; cat logs/post.log", "logs"],
@@ -182,7 +183,7 @@ for (const [command, want, extra] of [
 for (const [commands, want] of [
   [["git log -3", "git show HEAD", "git blame src/a.mjs"], "git"],
   [["cargo tree", "cargo metadata", "cat Cargo.toml"], "rust"],
-  [["cat test/rota.mjs", "rg -n assert test/", "head test/watch.test.mjs"], "tests"],
+  [["cat test-results/rota.json", "rg -n FAIL test-results/", "head coverage/lcov.info"], "tests"],
   [["sqlite3 watch.db .tables", "sqlite3 watch.db .schema", "sqlite3 watch.db 'select 1'"], "sqlite"],
   [["tail /srv/watch/a.log", "rg ERROR /srv/watch/a.log", "head /srv/watch/b.log"], "logs"],
   [["ls /srv/watch/a.txt", "cat /srv/watch/b.txt", "cat /srv/watch/c.txt"], "files"],
@@ -266,6 +267,12 @@ assert.equal(questionIn(bash("gh pr view 4; gh pr checks 4; gh run list")), "Wha
 assert.equal(questionIn(bash("tail -50 /srv/watch/night.log; rg ERROR /srv/watch/night.log; rg WARN /srv/watch/night.log")), "What does /srv/watch/night.log say about `ERROR` and `WARN`?");
 assert.equal(questionIn(bash(three("git status"))), "<the whole question these lookups were for>");
 assert.doesNotMatch(bash(three("git status")), /a guess/);
+// Shell the investigator cannot read (variables, substitutions, a loop, a script's inline code) is left out of the question.
+for (const command of [
+  'for k in src test; do n=$(ls $k | wc -l); echo "$k files=$n $(ls $k | head -3)"; done; ls $HOME/.config/$WATCH',
+  three(`node -e "const r = require('fs').readFileSync('rota.json', 'utf8'); console.log(r)"`),
+  three('python3 -c "import json; print(json.load(open(\'rota.json\')))"'),
+]) assert.equal(questionIn(bash(command)), "<the whole question these lookups were for>", command);
 // A question that holds quotes stays one string.
 assert.equal(questionIn(bash(`rg 'say "hello"' src; rg x1y src; rg z2w src`)), 'Where are `say "hello"`, `x1y` and `z2w` defined and used in src, and how do they work?');
 // A PostToolUse input still works, answered as PostToolUse.
