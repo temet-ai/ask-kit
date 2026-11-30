@@ -12,6 +12,8 @@ Call `ask` first when the answer lies in:
   coding agent's own transcripts on this machine (`about: "sessions"`).
 - **this repository's code**: where something is defined or used, how it works, which setting,
   flag or env var controls it, what calls it, when a line changed (`about: "code"`).
+- **any other kit the `ask` tool's description names** (its `about` says what each covers): use
+  it before a run of commands or reads whose purpose is to answer a question in that kit's subject.
 
 Then read the files yourself when you are about to edit them.
 
