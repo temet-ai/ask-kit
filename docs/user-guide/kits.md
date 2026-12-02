@@ -196,7 +196,9 @@ ask(do: "watch.duty", params: { post: "Pseudopolis Yard" })
 `do` is `<kit>.<script>`; a bare `<script>` works when `about` names the kit or only one kit has
 that script. An unknown script is refused with the kit's list of scripts. From a shell the same
 shot is `ask-kit run <kit> <script> [key=value ...]`, which prints the same text; a value that
-parses as JSON (`n=3`, `all=true`) is passed as JSON.
+parses as JSON (`n=3`, `all=true`) is passed as JSON. A shot through `ask` stops at its
+`timeoutSeconds` (300 by default); one from `ask-kit run` has 900 s, for checks such as a build
+gate on a large change.
 
 ```sh
 ask-kit run watch duty post="Pseudopolis Yard"

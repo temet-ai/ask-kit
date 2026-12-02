@@ -706,7 +706,7 @@ async function runShotFromShell() {
   const client = new Client({ name: "ask-kit-shell", version: "0" });
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(ROOT, "src", "server.mjs")], env, stderr: "inherit" }));
   try {
-    const out = await client.callTool({ name: "ask", arguments: { do: script, params } }, undefined, { timeout: 900_000 });
+    const out = await client.callTool({ name: "ask", arguments: { do: script, params, timeoutSeconds: 900 } }, undefined, { timeout: 960_000 });
     console.log(out.content.map((c) => c.text).join("\n"));
     if (out.isError) process.exitCode = 1;
   } finally {

@@ -971,7 +971,7 @@ export function registerAsk(server, ctx) {
     const repl = await openInnerRepl(askId);
     let r;
     try {
-      r = await runShot(repl, { script, params, timeoutSeconds: Math.min(timeoutSeconds, 600) });
+      r = await runShot(repl, { script, params, timeoutSeconds: Math.min(timeoutSeconds, 900) });
     } finally {
       await repl.close().catch(() => {});
     }

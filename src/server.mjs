@@ -471,7 +471,7 @@ replTool(
     inputSchema: {
       code: z.string().describe("JavaScript to run"),
       maxChars: z.number().int().min(200).optional().describe(`Clip the result at this many characters (default ${DEFAULT_MAX_CHARS})`),
-      timeoutSeconds: z.number().int().min(1).max(600).optional().describe("Default 120"),
+      timeoutSeconds: z.number().int().min(1).max(900).optional().describe("Default 120"),
     },
   },
   async ({ code, maxChars, timeoutSeconds }) => {
