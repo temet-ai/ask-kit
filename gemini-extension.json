@@ -1,13 +1,13 @@
 {
   "name": "ask-kit",
-  "version": "0.9.4",
+  "version": "0.9.5",
   "description": "One ask tool: a cheap model with a REPL answers about your code and your past agent sessions, outside your agent's context.",
   "mcpServers": {
     "ask": {
       "command": "npx",
       "args": [
         "-y",
-        "@temet-ai/ask-kit@0.9.4",
+        "@temet-ai/ask-kit@0.9.5",
         "serve"
       ],
       "timeout": 600000
