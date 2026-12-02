@@ -22,6 +22,11 @@ declare const repo: {
   git(sub: string, ...args: string[]): Promise<string>;
   // git in the repository that holds another folder: repo.at("/path/to/other").git("log", "-3").
   at(folder: string): { root: string; git(sub: string, ...args: string[]): Promise<string> };
+  // The repository as it is at a commit: a branch, a remote branch (origin/main), a tag or a sha,
+  // as last fetched. Read from git's objects, not the files on disk: rg is git grep at that commit
+  // (same options and rows), files its tree, read its blobs; paths and lines are the commit's.
+  // Read-only, and no sg. Throws when the name is no commit here. Every script takes the same as `ref`.
+  ref(name: string): RefRepo;
   // write, edit and run only when the caller asked for a change (act: true); otherwise they throw.
   // Write a whole file (folders are created).
   write(file: string, text: string): { file: string; bytes: number };
@@ -30,6 +35,21 @@ declare const repo: {
   // Run any program in the repository (no shell: pass each argument separately). Never throws on a non-zero exit.
   run(cmd: string, ...args: string[]): Promise<{ code: number; out: string; err: string }>;
 };
+
+interface RefRepo {
+  root: string;
+  refName: string; // the name it was asked by
+  commit: string; // full sha
+  tree: string; // the tree of root's folder at that commit
+  date: string; // the commit's date, YYYY-MM-DD
+  subject: string;
+  rg: (typeof repo)["rg"];
+  files: (typeof repo)["files"];
+  read: (typeof repo)["read"];
+  // Read-only git; name the commit where git would take HEAD: r.git("log", "-5", r.commit, "--", file).
+  git(sub: string, ...args: string[]): Promise<string>;
+  ref(name: string): RefRepo;
+}
 
 declare const scripts: {
   list(): { name: string; purpose: string; params: Record<string, string>; returns: string; draft: boolean }[];

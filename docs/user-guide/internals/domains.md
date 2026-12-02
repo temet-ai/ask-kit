@@ -91,6 +91,7 @@ this table is complete for the code on `main`, with the file that reads each one
 | `prime` | `ask.mjs` | First prompt of the warm session. |
 | `warm` | `src/warm.mjs` | Optional. `{ script, params, notice }`: a script run with no model when a session starts (the plugin's async SessionStart hook) and by `ask-kit warm`. `code` sets `{ script: "map", params: { warm: true } }`, which builds the code map. A kit sets it with `[warm]` in its manifest. |
 | `answerRules` | `ask.mjs` | Appended to every question. |
+| `forQuestion(question)` | `ask.mjs` | Optional. Runs once per question, before any action or model call. Returns `{ header?, rules?, ref? }` or null: `header` heads the answer, `rules` are appended to the question after `answerRules`, and `ref` is passed to `checkCitations`. `code` uses it for a commit the question names ("at origin/main") and to say when the checkout is behind origin (`domains/code/refs.mjs`). |
 | `openWith` | `ask.mjs` | Text placed before the script list in the API loop's system prompt. |
 | `codexNote` | `ask.mjs` | Optional. Extra text in the Codex warm prompt. Neither built-in domain defines it. |
 | `askDescription`, `serverInstructions` | `server.mjs`, `ask.mjs` | The words of the domain's own `ask` tool. Agents that go through the router see the router's text instead (built from `says`). These are seen with `serve --domain`. |

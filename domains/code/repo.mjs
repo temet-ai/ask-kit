@@ -4,10 +4,11 @@ import { execFile, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { rgPath } from "../../src/platform.mjs";
+import { resolveRef } from "./refs.mjs";
 
 // `partial`: resolve {out, cut} instead of the output, and when the output passes maxBuffer keep
 // what was read (cut: true) instead of failing: a search of a large tree answers with its first rows.
-function exec(cmd, args, { cwd, maxBuffer = 32 << 20, timeoutMs = 60_000, partial = false } = {}) {
+function exec(cmd, args, { cwd, maxBuffer = 32 << 20, timeoutMs = 60_000, partial = false, noMatchOk = cmd === "rg" || cmd === "ast-grep" } = {}) {
   // ripgrep: the system's, or the one bundled with ask-kit.
   const bin = cmd === "rg" ? rgPath() : cmd;
   if (!bin) return Promise.reject(new Error("ripgrep is not installed and the bundled copy is missing: reinstall ask-kit (npm install) or install rg"));
@@ -19,8 +20,8 @@ function exec(cmd, args, { cwd, maxBuffer = 32 << 20, timeoutMs = 60_000, partia
         resolve({ out: out.slice(0, out.lastIndexOf("\n") + 1), cut: true });
         return;
       }
-      // rg and ast-grep exit 1 for "no matches", which is an answer, not a failure.
-      if (err && !((cmd === "rg" || cmd === "ast-grep") && err.code === 1)) {
+      // rg, ast-grep and git grep exit 1 for "no matches", which is an answer, not a failure.
+      if (err && !(noMatchOk && err.code === 1)) {
         reject(new Error(`${cmd} ${args.slice(0, 6).join(" ")}: ${(stderr || err.message).slice(0, 400)}`));
         return;
       }
@@ -91,8 +92,16 @@ export const reposIn = (dir) => fs.readdirSync(dir).filter((d) => fs.existsSync(
  * its absolute paths as they are). {root, git}, with the same git commands as `repo` has.
  */
 export function withAt(repo, { push, act }) {
+  const refs = new Map();
   return {
     ...repo,
+    // The repository as it is at a commit: repo.ref("origin/main"). Read-only; one client per commit.
+    ref(name) {
+      const r = makeRefRepo({ root: repo.root, ref: name, push });
+      if (!refs.has(r.commit)) refs.set(r.commit, r);
+      if (refs.size > 8) refs.delete(refs.keys().next().value);
+      return refs.get(r.commit);
+    },
     at(folder) {
       const dir = path.resolve(repo.root, folder);
       const top = fs.existsSync(dir) ? gitTop(fs.statSync(dir).isDirectory() ? dir : path.dirname(dir)) : null;
@@ -306,5 +315,203 @@ export function makeRepo({ root, push, noteMissing = false }) {
         });
       });
     },
+  };
+}
+
+/** `repo` at a commit when `ref` names one (the scripts' `ref` param), else `repo` itself. */
+export const atRef = (repo, ref) => (ref == null || ref === "" ? repo : repo.ref ? repo.ref(String(ref)) : makeRefRepo({ root: repo.root, ref: String(ref), push: () => {} }));
+
+// ripgrep's file types, for a search at a commit (git grep has none).
+const TYPES = {
+  rust: ["*.rs"], ts: ["*.ts", "*.tsx", "*.mts", "*.cts"], js: ["*.js", "*.jsx", "*.mjs", "*.cjs"], py: ["*.py", "*.pyi"], go: ["*.go"],
+  sh: ["*.sh", "*.bash", "*.zsh"], md: ["*.md", "*.mdx", "*.markdown"], json: ["*.json"], toml: ["*.toml"], yaml: ["*.yaml", "*.yml"],
+  sql: ["*.sql"], c: ["*.c", "*.h"], cpp: ["*.cpp", "*.cc", "*.hpp", "*.hh"], java: ["*.java"], ruby: ["*.rb"], swift: ["*.swift"],
+  kotlin: ["*.kt", "*.kts"], lua: ["*.lua"], css: ["*.css", "*.scss"], html: ["*.html", "*.htm"],
+};
+// A ripgrep glob without a slash matches a file's name at any depth.
+const deep = (g) => (String(g).includes("/") ? String(g).replace(/^\//, "") : `**/${g}`);
+
+/**
+ * The repository as it is at one commit (a branch, a remote branch such as origin/main, a tag or a
+ * sha): the same methods as `makeRepo`, answered from git's objects instead of the files on disk.
+ * rg is git grep at that commit, files its tree, read its blobs. Nothing can be changed, and sg
+ * (ast-grep reads files on disk) is not offered. Paths outside the repository are read from disk.
+ */
+export function makeRefRepo({ root, ref, push, noteMissing = true }) {
+  const at = resolveRef(root, ref);
+  if (!at) throw new Error(`repo.ref: ${JSON.stringify(String(ref))} names no commit in this repository (a branch, a remote branch such as origin/main, a tag or a sha; a remote branch is there only once it has been fetched)`);
+  if (!at.tree) throw new Error(`repo.ref: ${at.prefix} did not exist at ${at.name} (commit ${at.short})`);
+  const ROOT = fs.realpathSync(root);
+  const name = `repo.ref(${JSON.stringify(at.name)})`;
+  const disk = makeRepo({ root: ROOT, push, noteMissing });
+  const note = (kind, detail, started, size) => push({ kind, detail: `${detail} @${at.short}`, ms: Date.now() - started, size });
+  const inside = (p = ".") => {
+    const full = path.resolve(ROOT, String(p));
+    const rel = path.relative(ROOT, full).split(path.sep).join("/");
+    return rel.startsWith("..") || path.isAbsolute(rel) ? { outside: true, full, rel: full } : { outside: false, full, rel: rel || "." };
+  };
+  // Every file at the commit, under root's folder: path -> { blob, size }; and every folder.
+  let listing = null;
+  const tree = () => {
+    if (listing) return listing;
+    const out = execFileSync("git", ["--no-optional-locks", "ls-tree", "-r", "-l", "-z", at.tree], { cwd: at.top, encoding: "utf8", maxBuffer: 512 << 20, stdio: ["ignore", "pipe", "ignore"] });
+    const files = new Map();
+    const dirs = new Set(["."]);
+    for (const rec of out.split("\0")) {
+      const tab = rec.indexOf("\t");
+      if (tab < 0) continue;
+      const [mode, type, blob, size] = rec.slice(0, tab).split(/\s+/);
+      if (type !== "blob" || mode === "120000") continue;
+      const p = rec.slice(tab + 1);
+      files.set(p, { blob, size: Number(size) || 0 });
+      for (let i = p.indexOf("/"); i > 0; i = p.indexOf("/", i + 1)) dirs.add(p.slice(0, i));
+    }
+    return (listing = { files, dirs });
+  };
+  const under = (file, rel) => rel === "." || file === rel || file.startsWith(`${rel}/`);
+  const missing = (p) => {
+    if (p == null) return null;
+    const { rel } = inside(p);
+    const { files, dirs } = tree();
+    if (files.has(rel) || dirs.has(rel)) return null;
+    const base = rel.split("/").at(-1);
+    const asked = new Set(rel.split("/"));
+    const shared = (f) => f.split("/").filter((x) => asked.has(x)).length;
+    const same = [...new Set([...files.keys(), ...dirs].filter((f) => f.split("/").at(-1) === base))].sort((a, b) => shared(b) - shared(a) || a.length - b.length);
+    let parent = rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : ".";
+    while (!dirs.has(parent)) parent = parent.includes("/") ? parent.slice(0, parent.lastIndexOf("/")) : ".";
+    const held = [...new Set([...files.keys(), ...dirs].filter((f) => f !== parent && under(f, parent)).map((f) => f.slice(parent === "." ? 0 : parent.length + 1).split("/")[0]))];
+    const near = same.length ? `of that name: ${same.slice(0, 5).join(", ")}` : `${parent} holds ${held.slice(0, 20).join(", ")}${held.length > 20 ? ` and ${held.length - 20} more` : ""}`;
+    return `NO SUCH PATH ${rel} at ${at.name} (not searched; ${near})`;
+  };
+  // Globs in ripgrep's form ("*.rs", "!**/target/**"): which files they keep.
+  const keeps = (globs, types) => {
+    const all = [].concat(globs ?? []).map(String).filter((g) => g && !/^(\.\/)?(\*\*?\/?)+$/.test(g));
+    const yes = [...all.filter((g) => !g.startsWith("!")), ...[].concat(types ?? []).flatMap((t) => TYPES[t] ?? [`*.${t}`])].map(deep);
+    const no = all.filter((g) => g.startsWith("!")).map((g) => deep(g.slice(1)));
+    return (f) => (!yes.length || yes.some((g) => path.matchesGlob(f, g))) && !no.some((g) => path.matchesGlob(f, g));
+  };
+  const blobs = new Map();
+  const text = (file) => {
+    const f = tree().files.get(file);
+    if (!blobs.has(f.blob)) {
+      blobs.set(f.blob, execFileSync("git", ["cat-file", "blob", f.blob], { cwd: at.top, encoding: "utf8", maxBuffer: 256 << 20, stdio: ["ignore", "pipe", "ignore"] }));
+      if (blobs.size > 64) blobs.delete(blobs.keys().next().value);
+    }
+    return blobs.get(f.blob);
+  };
+  let regexFlag = "-P";
+  const refuse = (what) => {
+    throw new Error(`${name}.${what}: a commit cannot be changed. Change the checkout through repo, when the caller asked for a change.`);
+  };
+
+  return {
+    root: ROOT,
+    refName: at.name,
+    commit: at.commit,
+    tree: at.tree,
+    date: at.date,
+    subject: at.subject,
+
+    /** git grep at the commit, with ripgrep's options and rows: {file, line, text}; `max` caps them (default 200). */
+    async rg(pattern, o = {}) {
+      if (o.path != null && inside(o.path).outside) return disk.rg(pattern, o);
+      const started = Date.now();
+      const gone = missing(o.path);
+      if (gone) return Object.assign([{ file: o.path, line: 0, text: gone }], { total: 0, complete: false, missing: gone });
+      const rel = inside(o.path ?? ".").rel;
+      const keep = keeps(o.glob, o.type);
+      const excludes = [].concat(o.glob ?? []).map(String).filter((g) => g.startsWith("!")).map((g) => `:(exclude,glob)${deep(g.slice(1))}`);
+      const run = (flag) => {
+        const args = ["--no-optional-locks", "grep", "-n", "--column", "--null", "-I", "--no-color", flag];
+        if (o.ignoreCase) args.push("-i");
+        if (o.word) args.push("-w");
+        if (o.context) args.push("-C", String(o.context));
+        args.push("-e", pattern, at.tree, "--", rel, ...excludes);
+        return exec("git", args, { cwd: at.top, partial: true, noMatchOk: true });
+      };
+      let got;
+      try {
+        got = await run(o.fixed ? "-F" : regexFlag);
+      } catch (e) {
+        // A git built without PCRE: extended regular expressions do for most patterns.
+        if (o.fixed || regexFlag !== "-P" || !/PCRE|perl|not supported/i.test(e.message)) throw e;
+        regexFlag = "-E";
+        got = await run(regexFlag);
+      }
+      const max = o.max ?? 200;
+      const hits = [];
+      let total = 0;
+      const lead = `${at.tree}:`;
+      for (const line of got.out.split("\n")) {
+        const f = line.split("\0");
+        // A match is file, line, column, text; a context line has no column.
+        if (f.length < 3) continue;
+        const file = f[0].startsWith(lead) ? f[0].slice(lead.length) : f[0];
+        if (!keep(file)) continue;
+        const isMatch = f.length >= 4;
+        if (isMatch) total++;
+        if (hits.length >= max) continue;
+        const t = (isMatch ? f.slice(3) : f.slice(2)).join("\0");
+        hits.push({ file, line: Number(f[1]), text: t.length > 300 ? `${t.slice(0, 300)}…` : t, ...(isMatch ? {} : { context: true }) });
+      }
+      note("rg", pattern, started, total);
+      return Object.assign(hits, { total, complete: !got.cut && total <= max, ...(got.cut ? { cut: "more matches than one search reads: narrow it with path or glob" } : {}) });
+    },
+
+    async sg() {
+      throw new Error(`${name}.sg: ast-grep reads files on disk, not a commit. At a commit search with ${name}.rg (git grep), or use repo.sg for the checkout.`);
+    },
+
+    /** The files at the commit, optionally matching a glob. */
+    async files(glob, o = {}) {
+      if (o.path != null && inside(o.path).outside) return disk.files(glob, o);
+      const started = Date.now();
+      const gone = missing(o.path);
+      if (gone) return Object.assign([gone], { total: 0, complete: false, missing: gone });
+      const rel = inside(o.path ?? ".").rel;
+      const keep = keeps(glob);
+      const list = [...tree().files.keys()].filter((f) => under(f, rel) && keep(f)).sort();
+      note("files", glob ?? "*", started, list.length);
+      const max = o.max ?? 2000;
+      return Object.assign(list.slice(0, max), { total: list.length, complete: list.length <= max });
+    },
+
+    /** Lines `from`..`to` of a file at the commit (1-based, inclusive), numbered; at most 400 lines. */
+    read(file, o = {}) {
+      if (inside(file).outside) return disk.read(file, o);
+      const started = Date.now();
+      const { rel } = inside(file);
+      let gone = missing(file);
+      if (!gone && tree().dirs.has(rel)) {
+        const held = [...new Set([...tree().files.keys(), ...tree().dirs].filter((f) => f !== rel && under(f, rel)).map((f) => f.slice(rel === "." ? 0 : rel.length + 1).split("/")[0]))];
+        gone = `${rel} IS A FOLDER at ${at.name}, it holds ${held.slice(0, 60).join(", ")}`;
+      }
+      if (gone) return { file: rel, from: 0, to: 0, lines: 0, text: gone, missing: gone };
+      const lines = text(rel).split("\n");
+      const from = Math.max(1, o.from ?? 1);
+      const to = Math.min(lines.length, o.to ?? from + 399, from + 399);
+      const out = lines
+        .slice(from - 1, to)
+        .map((l, i) => `${from + i}\t${l}`)
+        .join("\n");
+      note("read", `${rel}:${from}-${to}`, started, to - from + 1);
+      return { file: rel, from, to, lines: lines.length, text: out };
+    },
+
+    /** git, read-only, in the repository. Name the commit (`.commit`) where git would take HEAD: git("log", r.commit, "--", file). */
+    git(sub, ...args) {
+      if (!READ_GIT.has(String(sub))) return Promise.reject(new Error(`${name}.git("${sub}"): only git commands that read run at a commit: ${[...READ_GIT].join(", ")}.`));
+      const bad = args.map(String).find((a) => GIT_WRITES.test(a));
+      if (bad) return Promise.reject(new Error(`${name}.git: ${bad} is not offered`));
+      return disk.git(sub, ...args);
+    },
+
+    /** Another commit of the same repository. */
+    ref: (other) => makeRefRepo({ root: ROOT, ref: other, push, noteMissing }),
+
+    write: () => refuse("write"),
+    edit: () => refuse("edit"),
+    run: async () => refuse("run"),
   };
 }

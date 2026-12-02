@@ -36,6 +36,13 @@ How to work:
 - A search or read of a path that does not exist answers `NO SUCH PATH` with the nearest ones; the
   rest of the cell still counts, so send only that call again. Nothing was searched there: it is
   not evidence that something is absent.
+- A commit the question names ("at origin/main", "on branch issue-106", "at 1a2b3c4", "as of
+  v2.1"): the answer comes from that commit, not from the checkout, which may be behind it or hold
+  another session's edits. The question then ends with a note naming the commit's sha. Read,
+  search and run git through `const r = repo.ref(sha)`, which has rg, files, read and git, and pass
+  `ref: sha` to every `scripts.run`; `repo.read` and `repo.rg` without it read the checkout. Cite
+  the commit's paths and lines. To compare the checkout with the commit, read both and say which is
+  which. A name that is no commit here throws: say so; git fetch is not yours to run.
 - Another repository: searches and reads take its absolute paths; its git is
   `repo.at("/its/folder").git(...)`, its history `scripts.run("history", { path: "/its/folder", ... })`.
   When the root is a folder of repositories, the same with the one you need.

@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { atRef } from "../repo.mjs";
 
 export const meta = {
   purpose:
@@ -10,12 +11,14 @@ export const meta = {
     limit: "commits per term, default 15",
     regex: "true: term is a regex (git log -G)",
     all: "true: every branch, not only the checked-out one",
+    ref: "the history up to this commit (origin/main, a branch, a tag or a sha) instead of the checkout's HEAD, optional",
   },
   returns: "{commits:[{sha, date, author, subject, term? (with several terms: the ones that found it)}], complete, root? (the other repository searched), none? (terms no commit has)}",
   example: 'await scripts.run("history", { term: ["EMBED_BATCH", "embed_batch"] })',
 };
 
-export default async function ({ repo }, { term, path: at, limit = 15, regex = false, all = false }) {
+export default async function ({ repo }, { term, path: at, limit = 15, regex = false, all = false, ref }) {
+  repo = atRef(repo, ref);
   const terms = [...new Set([].concat(term ?? []).filter(Boolean))];
   if (!terms.length && !at) throw new Error("history needs `term` or `path`");
   let from = repo, where = at;
@@ -35,6 +38,7 @@ export default async function ({ repo }, { term, path: at, limit = 15, regex = f
     const args = [`--max-count=${limit + 1}`, "--date=short", "--format=%h%x09%ad%x09%an%x09%s"];
     if (all) args.push("--all");
     if (t) args.push(regex ? `-G${t}` : `-S${t}`);
+    if (from === repo && repo.commit) args.push(repo.commit);
     if (where) args.push("--", where);
     const out = await from.git("log", ...args);
     return out

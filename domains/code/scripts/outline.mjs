@@ -1,9 +1,10 @@
 import { NOISE } from "../lib.mjs";
+import { atRef } from "../repo.mjs";
 
 export const meta = {
   purpose:
     "What a file or folder holds: its top-level definitions (fn, struct, enum, trait, impl, class, function, const, def, export, SQL create) with line numbers, and for a folder the same per file.",
-  params: { path: "file or folder", max: "definitions returned, default 120" },
+  params: { path: "file or folder", max: "definitions returned, default 120", ref: "a commit to answer from instead of the checkout: origin/main, a branch, a tag or a sha (optional)" },
   returns: "{path, files:number (count), definitions:[{file,line,text}], complete}",
   example: 'await scripts.run("outline", { path: "src/billing" })',
 };
@@ -16,7 +17,8 @@ const DEF =
   "|^\\s*create\\s+(table|view|function|index)" +
   "|^#{1,3}\\s";
 
-export default async function ({ repo }, { path, max = 120 }) {
+export default async function ({ repo }, { path, max = 120, ref }) {
+  repo = atRef(repo, ref);
   if (!path) throw new Error("outline needs `path`");
   const hits = await repo.rg(DEF, { path, glob: NOISE, max, ignoreCase: true });
   if (hits.missing) return { path, missing: hits.missing, files: 0, definitions: [], complete: false };

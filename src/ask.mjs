@@ -133,7 +133,8 @@ export function registerAsk(server, ctx) {
   const DEFAULT = [domainCfg.backend, D.defaultBackend, config.backends.default, NAMES[0]].find((b) => b && BACKENDS[b]);
   // A domain that provides a capability another may also provide says when it holds nothing for a
   // question, so the router can hand the question to the next provider (src/capabilities.mjs).
-  const rulesFor = () => D.answerRules + (D.provides?.length ? NO_DATA_RULE : "");
+  // answerRules, then what the domain added for this one question (forQuestion's rules).
+  const rulesFor = () => D.answerRules + (acting.getStore()?.rules ?? "") + (D.provides?.length ? NO_DATA_RULE : "");
   const WARM_DIR = path.join(STATE_DIR, "warm");
   const WARM_CWD = path.join(WARM_DIR, "cwd");
   fs.mkdirSync(WARM_CWD, { recursive: true, mode: 0o700 });
@@ -1056,6 +1057,14 @@ export function registerAsk(server, ctx) {
         }
       }
       if (!question) return { content: [{ type: "text", text: "ask needs `question`: the question or request, in plain words (or `do` to run a script)." }], isError: true };
+      // What the domain adds for this question: a header line for the answer, rules for the
+      // investigator, and the commit its citations are checked at (code: a ref the question names).
+      let about = null;
+      try {
+        about = (await D.forQuestion?.(question)) ?? null;
+      } catch {}
+      state.rules = about?.rules ?? "";
+      const head = about?.header ? `${about.header}\n\n` : "";
       // Actions: one of the kit's scripts answers the question with no model (src/actions.mjs).
       // Anything short of a clean answer falls through to the investigator below.
       let fell = null;
@@ -1091,7 +1100,7 @@ export function registerAsk(server, ctx) {
             }
             const shown = Object.keys(p).length ? ` ${JSON.stringify(p)}` : "";
             return {
-              content: [{ type: "text", text: `${r.text}\n\n[answered by ${domainName}'s action ${action.name}: script ${action.script}${shown}, no model; continue: true hands it to the investigator]` }],
+              content: [{ type: "text", text: `${head}${r.text}\n\n[answered by ${domainName}'s action ${action.name}: script ${action.script}${shown}, no model; continue: true hands it to the investigator]` }],
               _meta: { [ACTION_META]: { kit: domainName, action: action.name, run: run.id } },
             };
           }
@@ -1139,7 +1148,7 @@ export function registerAsk(server, ctx) {
           const r = await hedged(kind, backend, asked, timeoutMs, clientMs, cont, ac.signal, onStep, onEarly);
           const noData = !!(r.ok && D.provides?.length && NO_DATA.test(r.answer ?? ""));
           if (noData) r.answer = r.answer.replace(NO_DATA, "").trimEnd();
-          const cited = r.ok ? await checkCitations(r.answer, D, config, { question }).catch(() => null) : null; // src/citations.mjs
+          const cited = r.ok ? await checkCitations(r.answer, D, config, { question, ref: about?.ref }).catch(() => null) : null; // src/citations.mjs
           // Quote markers become the rows the investigator kept, after the citation check, which reads the model's own text.
           const filled = r.ok && r.quotesFrom && quotedIds(r.answer).length ? fillQuotes(r.answer, r.quotesFrom) : null;
           if (filled) r.answer = filled.text;
@@ -1149,7 +1158,7 @@ export function registerAsk(server, ctx) {
           // Run details go to the journal; the reply shows them only with `footer: true` in config,
           // because callers quote whatever the reply carries.
           const footer = config.footer ? `\n\n[${domainName} · ${backend} · ${Math.round(r.ms / 1000)}s]` : "";
-          return { content: [{ type: "text", text: r.answer + (cited?.line ?? "") + footer }], isError: !r.ok, ...(noData ? { _meta: { [NO_DATA_META]: true } } : {}) };
+          return { content: [{ type: "text", text: (r.ok ? head : "") + r.answer + (cited?.line ?? "") + footer }], isError: !r.ok, ...(noData ? { _meta: { [NO_DATA_META]: true } } : {}) };
         } catch (e) {
           const cancelled = ac.signal.aborted;
           const message = cancelled ? "the calling client cancelled the ask" : String(e?.message ?? e ?? "unknown error");
@@ -1170,7 +1179,7 @@ export function registerAsk(server, ctx) {
       // A rest nobody collects is dropped an hour after the run ends.
       run.finally(() => setTimeout(() => { for (const [k, v] of pending) if (v === waiting) pending.delete(k); }, 3_600_000).unref());
       ctx.keep({ startedAt: new Date(started).toISOString(), question, backend, kind, early: true, partial: true, continued: cont, ok: true, ms: first.early.ms, answer: first.early.text, ...(fell ? { actionFellThrough: fell } : {}) });
-      return { content: [{ type: "text", text: first.early.text + PARTIAL_NOTE + (config.footer ? `\n\n[${domainName} · ${backend} · early · ${Math.round(first.early.ms / 1000)}s]` : "") }] };
+      return { content: [{ type: "text", text: head + first.early.text + PARTIAL_NOTE + (config.footer ? `\n\n[${domainName} · ${backend} · early · ${Math.round(first.early.ms / 1000)}s]` : "") }] };
     }),
   );
 }
