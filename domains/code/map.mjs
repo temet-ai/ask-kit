@@ -12,7 +12,7 @@
 // rereads the files it changed. What could not be read in the time allowed is named as stale, and
 // files the map skips (over 1 MB, binary, minified) as not mapped, so a caller can search them with
 // ripgrep instead.
-import { execFile } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -20,6 +20,7 @@ import zlib from "node:zlib";
 import { STATE_ROOT, slug } from "../../src/config.mjs";
 import { rgPath } from "../../src/platform.mjs";
 import { NOISE, noisy } from "./lib.mjs";
+import { resolveRef } from "./refs.mjs";
 import { CALLABLE, DEF_KINDS, KINDS, REL_KINDS, SCAN_VERSION, STOP, decodeUses, langOf, scanFile } from "./scan.mjs";
 
 export const MAX_FILE_BYTES = 1 << 20;
@@ -129,7 +130,11 @@ export function scanPath(root, file) {
   } catch (e) {
     return { b: null, s: `unreadable: ${e.code ?? e.message}` };
   }
-  const b = blobId(buf);
+  return scanBuffer(file, buf);
+}
+
+/** A file's map entry from its content. */
+function scanBuffer(file, buf, b = blobId(buf)) {
   if (buf.length > MAX_FILE_BYTES) return { b, s: "over 1 MB" };
   if (buf.subarray(0, 8000).includes(0)) return { b, s: "binary" };
   const text = buf.toString("utf8");
@@ -157,7 +162,8 @@ const memo = new Map();
  * differs in are read again). Files left unread after `budgetMs` are `stale`; their old entries, if
  * any, stay in. `waitMs`: how long to wait for another process building the same map from nothing.
  */
-export async function ensureMap(root, { build = true, budgetMs = Infinity, waitMs = 30_000 } = {}) {
+export async function ensureMap(root, { build = true, budgetMs = Infinity, waitMs = 30_000, ref = null, refName = null } = {}) {
+  if (ref) return ensureRefMap(root, { ref, refName, build, budgetMs, waitMs });
   const t0 = Date.now();
   root = fs.realpathSync(root);
   const ckPath = checkoutFile(root);
@@ -282,6 +288,161 @@ export async function ensureMap(root, { build = true, budgetMs = Infinity, waitM
     return { ...map, ms: Date.now() - t0 };
   } finally {
     if (lockHeld) fs.rmSync(lockFile(key), { force: true });
+  }
+}
+
+/**
+ * Each blob's content, through one `git cat-file --batch`: each(id, buf) in the order asked (buf null
+ * for one git does not have). Stops when each returns false. Resolves to how many were read.
+ */
+function catBlobs(top, ids, each) {
+  return new Promise((resolve, reject) => {
+    if (!ids.length) return resolve(0);
+    const p = spawn("git", ["--no-optional-locks", "cat-file", "--batch"], { cwd: top, stdio: ["pipe", "pipe", "ignore"] });
+    let buf = Buffer.alloc(0);
+    let i = 0;
+    let stopped = false;
+    const stop = () => {
+      stopped = true;
+      p.kill();
+    };
+    p.stdout.on("data", (chunk) => {
+      buf = buf.length ? Buffer.concat([buf, chunk]) : chunk;
+      while (!stopped && i < ids.length) {
+        const nl = buf.indexOf(10);
+        if (nl < 0) break;
+        const head = /^(\S+) (\S+) (\d+)$/.exec(buf.subarray(0, nl).toString());
+        if (!head) {
+          // "<id> missing"
+          buf = buf.subarray(nl + 1);
+          if (each(ids[i++], null) === false) stop();
+          continue;
+        }
+        const size = Number(head[3]);
+        if (buf.length < nl + 2 + size) break;
+        const body = Buffer.from(buf.subarray(nl + 1, nl + 1 + size));
+        buf = buf.subarray(nl + 2 + size);
+        if (each(ids[i++], body) === false) stop();
+      }
+    });
+    p.on("error", reject);
+    p.on("close", () => resolve(i));
+    p.stdin.on("error", () => {});
+    p.stdin.end(`${ids.join("\n")}\n`);
+  });
+}
+
+/**
+ * The code map of `root` as it is at a commit (`ref`: a branch, origin/main, a tag or a sha), read
+ * from git's objects, not the files on disk. A commit's tree maps like the checkout's: the map is
+ * kept under the tree's id, so the checkout of that commit and every later question reuse it. Built
+ * from the newest map of the same repository, reading only the blobs that differ.
+ */
+async function ensureRefMap(root, { ref, refName, build, budgetMs, waitMs }) {
+  const t0 = Date.now();
+  root = fs.realpathSync(root);
+  const at = resolveRef(root, ref);
+  if (!at) throw new Error(`no commit named ${ref} in ${root}`);
+  if (!at.tree) throw new Error(`${at.prefix} did not exist at ${ref} (commit ${at.short})`);
+  const key = at.tree;
+  const about = { ref: refName ?? at.name, commit: at.commit };
+  // A commit's files never change: what this process mapped once stands.
+  const held = memo.get(`${root}@${key}`);
+  if (held) return { ...held.map, ...about, ms: Date.now() - t0, built: "reused", rescanned: 0 };
+  let treeMap = readGz(treeFile(key));
+  if (!treeMap) {
+    let other = null;
+    try {
+      other = JSON.parse(fs.readFileSync(lockFile(key), "utf8"));
+    } catch {}
+    if (other && other.pid !== process.pid && alive(other.pid) && Date.now() - other.at < 15 * 60_000) {
+      while (Date.now() - t0 < waitMs && fs.existsSync(lockFile(key))) await sleep(200);
+      treeMap = readGz(treeFile(key));
+    }
+  }
+  const family = path.resolve(at.top, (await git(at.top, "rev-parse", "--git-common-dir").catch(() => ".git")).trim());
+  const base = treeMap ? null : latestOfFamily(family);
+  if (!treeMap && !base && !build) return null;
+  let lockHeld = false;
+  if (!treeMap && !base) {
+    try {
+      fs.mkdirSync(mapDir(), { recursive: true, mode: 0o700 });
+      fs.writeFileSync(lockFile(key), JSON.stringify({ pid: process.pid, at: Date.now(), root }), { flag: "wx", mode: 0o600 });
+      lockHeld = true;
+    } catch {}
+  }
+  try {
+    // The commit's files with their blob ids. A tree's map built from a checkout holds that
+    // checkout's uncommitted edits too, so every entry is taken only when its blob is the commit's.
+    const listed = [];
+    for (const rec of (await git(at.top, "ls-tree", "-r", "-l", "-z", key)).split("\0")) {
+      const tab = rec.indexOf("\t");
+      if (tab < 0) continue;
+      const [mode, type, blob, size] = rec.slice(0, tab).split(/\s+/);
+      const p = rec.slice(tab + 1);
+      if (type !== "blob" || (mode !== "100644" && mode !== "100755") || !langOf(p) || noisy(p)) continue;
+      listed.push({ p, blob, size: Number(size) || 0 });
+    }
+    const capped = listed.length > MAX_FILES ? listed.length - MAX_FILES : 0;
+    const sources = [treeMap?.files, base?.files].filter(Boolean);
+    const files = new Map();
+    const need = [];
+    for (const f of listed.slice(0, MAX_FILES)) {
+      const known = sources.map((m) => m[f.p]).find((e) => e && e.b === f.blob);
+      if (known) files.set(f.p, known);
+      else if (f.size > MAX_FILE_BYTES) files.set(f.p, { b: f.blob, s: "over 1 MB" });
+      else need.push(f);
+    }
+    const byBlob = new Map();
+    for (const f of need) (byBlob.get(f.blob) ?? byBlob.set(f.blob, []).get(f.blob)).push(f.p);
+    const ids = [...byBlob.keys()];
+    let rescanned = 0;
+    const read = await catBlobs(at.top, ids, (id, buf) => {
+      for (const p of byBlob.get(id)) {
+        files.set(p, buf ? scanBuffer(p, buf, id) : { b: id, s: "unreadable: not in git" });
+        rescanned++;
+      }
+      return Date.now() - t0 <= budgetMs;
+    });
+    // What was not read in time keeps an older entry of the same path, if any, and is named as stale.
+    const stale = [];
+    for (const id of ids.slice(read))
+      for (const p of byBlob.get(id)) {
+        stale.push(p);
+        const was = sources.map((m) => m[p]).find(Boolean);
+        if (was) files.set(p, was);
+      }
+    const now = new Date().toISOString();
+    const builtAt = rescanned || !treeMap ? now : treeMap.builtAt;
+    if (!stale.length && (rescanned || !treeMap || Object.keys(treeMap.files).length !== files.size)) {
+      writeGz(treeFile(key), { v: SCAN_VERSION, key, family, root, builtAt, ms: Date.now() - t0, files: Object.fromEntries(files) });
+      prune();
+    }
+    const skipped = {};
+    for (const [p, e] of files) if (e.s) skipped[p] = e.s;
+    const built = !rescanned && treeMap ? "reused" : !treeMap && !base ? "now" : "updated";
+    const map = { root, key, tree: key, builtAt, built, changed: 0, rescanned, stale, skipped, capped, files };
+    if (!stale.length) {
+      memo.set(`${root}@${key}`, { sig: null, key, treeMap: null, map });
+      if (memo.size > 4) memo.delete(memo.keys().next().value);
+    }
+    return { ...map, ...about, ms: Date.now() - t0 };
+  } finally {
+    if (lockHeld) fs.rmSync(lockFile(key), { force: true });
+  }
+}
+
+/** A mapped file's lines, from disk, or from git when the map is of a commit. */
+export function sourceLines(map, file) {
+  try {
+    if (map.commit) {
+      const b = map.files.get(file)?.b;
+      if (!b) return [];
+      return execFileSync("git", ["cat-file", "blob", b], { cwd: map.root, encoding: "utf8", maxBuffer: 64 << 20, stdio: ["ignore", "pipe", "ignore"] }).split("\n");
+    }
+    return fs.readFileSync(path.join(map.root, file), "utf8").split("\n");
+  } catch {
+    return [];
   }
 }
 
@@ -446,7 +607,7 @@ export function statusLine(map) {
   for (const e of map.files.values()) if (e.l) langs[e.l] = (langs[e.l] ?? 0) + 1;
   const top = Object.entries(langs).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([l, n]) => `${l} ${n}`).join(", ");
   const when = map.built === "now" ? `built now in ${(map.ms / 1000).toFixed(1)} s` : `built ${String(map.builtAt).slice(0, 16).replace("T", " ")} UTC`;
-  const parts = [`Code map: ${map.tree ? `tree ${map.tree.slice(0, 10)}` : "folder outside git"}, ${map.files.size} files (${top || "none"}), ${when}`];
+  const parts = [`Code map: ${map.commit ? `at ${map.ref} (commit ${map.commit.slice(0, 10)}), ` : ""}${map.tree ? `tree ${map.tree.slice(0, 10)}` : "folder outside git"}, ${map.files.size} files (${top || "none"}), ${when}`];
   if (map.changed) parts.push(`${map.changed} file(s) changed since then, read again`);
   const out = [parts.join("; ") + "."];
   if (map.stale.length) out.push(`STALE: ${map.stale.length} changed file(s) not read again yet (${map.stale.slice(0, 5).join(", ")}${map.stale.length > 5 ? ", ..." : ""}); their rows may be out of date, and they were searched with ripgrep.`);

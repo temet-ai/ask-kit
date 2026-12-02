@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import nodePath from "node:path";
 import { NOISE } from "../lib.mjs";
-import { callsIn, defsIn, defsOf, enclosing, ensureMap, mapped, methodSetImplementations, namesLike, relsTo, statusLine, textHits, usesOf } from "../map.mjs";
+import { callsIn, defsIn, defsOf, enclosing, ensureMap, mapped, methodSetImplementations, namesLike, relsTo, sourceLines, statusLine, textHits, usesOf } from "../map.mjs";
+import { atRef } from "../repo.mjs";
 
 export const meta = {
   purpose:
@@ -15,6 +16,7 @@ export const meta = {
     rows: "true: the same as objects ({map, names, ranges}, each row with file, line and text) instead of text",
     budget: "characters the text may take, default 3900 (a REPL result is clipped at 4000 unless the cell is sent with a larger maxChars); what does not fit is named",
     warm: "true: only bring the map up to date and say how big it is",
+    ref: "a commit to map instead of the checkout: origin/main, a branch, a tag or a sha (optional)",
   },
   returns:
     "one string, not an object (log or slice it; it has no `.text`): a `Code map:` line (tree, files, when built; then STALE or PARTIAL lines when so), `Not found` and `Not shown` lists, then per name `## name defined`, `implemented by`, `callers`, `written`, `used`, `in files the map does not cover`; per range what it defines and calls",
@@ -43,9 +45,10 @@ export function reaches(text, name, def) {
   return quals.some((q) => ANY_PATH.has(q) || fits.has(q));
 }
 
-export default async function ({ repo }, { names: asked, at, callers = 2, uses = true, path, rows = false, budget = 3900, warm = false } = {}) {
+export default async function ({ repo }, { names: asked, at, callers = 2, uses = true, path, rows = false, budget = 3900, warm = false, ref } = {}) {
+  repo = atRef(repo, ref);
   // In an ask a cell has 60 s at most: what is not read in 40 s is searched with ripgrep and read on the next call.
-  const map = await ensureMap(repo.root, warm ? {} : { budgetMs: 40_000 });
+  const map = await ensureMap(repo.root, { ...(warm ? {} : { budgetMs: 40_000 }), ref: repo.commit, refName: repo.refName });
   if (warm) {
     return {
       notice: `the code map of ${nodePath.basename(map.root)} is ready (${map.files.size} files): \`ask\` with about: "code" answers the callers, implementations, writers and uses of a name from it`,
@@ -59,7 +62,8 @@ export default async function ({ repo }, { names: asked, at, callers = 2, uses =
   const rel = path ? nodePath.relative(map.root, nodePath.resolve(map.root, String(path))) : "";
   if (rel.startsWith("..") || nodePath.isAbsolute(rel)) return `The code map covers ${map.root} only; for ${path} use lookup or repo.rg with that path.`;
   const where = rel && rel !== "." ? rel : undefined;
-  if (where && !fs.existsSync(nodePath.join(map.root, where))) return `NO SUCH PATH ${where} (not searched)`;
+  const gone = where && (repo.commit ? await repo.files(null, { path: where, max: 1 }).then((l) => !!l.missing, () => false) : !fs.existsSync(nodePath.join(map.root, where)));
+  if (gone) return `NO SUCH PATH ${where}${repo.commit ? ` at ${repo.refName}` : ""} (not searched)`;
   const wanted = [];
   const expanded = [];
   for (const n of [].concat(asked ?? []).map(String).filter(Boolean)) {
@@ -77,11 +81,7 @@ export default async function ({ repo }, { names: asked, at, callers = 2, uses =
   const cache = new Map();
   const lineOf = (file, line) => {
     if (!cache.has(file)) {
-      let lines = [];
-      try {
-        lines = fs.readFileSync(nodePath.join(map.root, file), "utf8").split("\n");
-      } catch {}
-      cache.set(file, lines);
+      cache.set(file, sourceLines(map, file));
     }
     const t = (cache.get(file)[line - 1] ?? "").trim();
     return t.length > 200 ? `${t.slice(0, 200)}…` : t;

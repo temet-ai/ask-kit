@@ -46,6 +46,23 @@ ask what else reads the order.status field that this change renames
 The first finds the session where the code was written and the reason given. The second finds
 every place the change could break.
 
+## Ask about another commit
+
+The code kit answers about the checkout it runs in, uncommitted edits included. A checkout shared
+between sessions is often behind `origin/main`. Name the commit in the question to be answered
+from it instead:
+
+```
+ask where retry_limit is read at origin/main
+ask what calls handleRefund on branch issue-106
+ask how the parser handles tabs at 1a2b3c4
+```
+
+The answer then opens with the commit it came from. Searches, reads, callers and history come from
+that commit's objects in git, as last fetched; the kit never fetches. When no commit is named and
+the checkout is behind its upstream or `origin/main`, the answer's first line says by how many
+commits.
+
 ## When to ask and when to read
 
 - Ask before the agent starts reading files. Once it has read them, the context is already used.

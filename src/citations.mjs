@@ -176,12 +176,14 @@ async function resolves(c, g, eventsOf, filesOf, named, others) {
  * `citations` field ({ checked, failed, failedList?, otherRepo? }), `line` the bracketed line to add to the
  * reply ("" when every checked citation resolved).
  */
-export async function checkCitations(answer, domain, config, { max = Infinity, budgetMs = BUDGET_MS, question = "" } = {}) {
+export async function checkCitations(answer, domain, config, { max = Infinity, budgetMs = BUDGET_MS, question = "", ref = null } = {}) {
   const text = String(answer ?? "");
   if (!text || !["code", "sessions"].includes(domain?.name)) return null;
   let g;
   try {
     g = domain.makeGlobals({ push: () => {}, config });
+    // An answer from a commit the question named cites that commit's lines.
+    if (ref && g.repo?.ref) g = { ...g, repo: g.repo.ref(ref) };
   } catch {
     return null;
   }

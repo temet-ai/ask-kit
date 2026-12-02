@@ -4,6 +4,7 @@
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { questionContext } from "./refs.mjs";
 import { makeRepo, readOnly, withAt } from "./repo.mjs";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -22,7 +23,7 @@ const ROOT = repoRoot();
 
 export const domain = {
   name: "code",
-  says: "the code in this repository now, or in another checkout named by its folder: where something is defined or used, how it works, which setting, flag, env var or constant controls it, what calls it, when a line changed in git",
+  says: "the code in this repository now, at a commit the question names (\"at origin/main\", \"on branch x\", \"at <sha>\"), or in another checkout named by its folder: where something is defined or used, how it works, which setting, flag, env var or constant controls it, what calls it, when a line changed in git",
   // One state folder per repository: journals, snapshots and the warm session are about that code.
   stateKey: ROOT,
   // The investigator's own server starts in another directory; it must find the same repository.
@@ -36,6 +37,10 @@ export const domain = {
     const repo = makeRepo({ root: ROOT, push, noteMissing: true });
     return { repo: withAt(act ? repo : readOnly(repo), { push, act }) };
   },
+  // Per question: a commit it names ("at origin/main", "on branch issue-106", "at 1a2b3c4") is what
+  // the answer comes from, said in its header; with none named, the header says when the checkout
+  // is behind its upstream or origin's default branch, as last fetched.
+  forQuestion: (question) => questionContext(ROOT, question),
   // Looked up before the first model call. With no `match` it never answers by itself and never
   // claims a route: its pattern is found in any question, and `lookup` returns null (so nothing is
   // added) when the question names nothing the repository holds.
@@ -60,12 +65,16 @@ export const domain = {
     '- What a file or folder holds (definitions with lines): `await scripts.run("outline", { path: "src/x.rs" })`\n' +
     '- The repository at a glance (folders, docs, entry points): `await scripts.run("overview")`\n' +
     "Then `repo.read(file, { from, to })` only the lines that answer, all the ranges you know you need in one cell. " +
-    "Run overview only when the question names nothing to look up. Return only what you need from each cell.\n\n",
+    "Run overview only when the question names nothing to look up. Return only what you need from each cell.\n" +
+    "When the question names a commit, every script takes `ref` and `repo.ref(commit)` reads, searches and runs git at it.\n\n",
   askDescription:
     "Ask a question about this repository's code in plain words and get a short answer with path:line citations. " +
     "A cheap model explores the code outside your context (ripgrep, reads, git history, ready-made scripts), so you pay for one call " +
     "and the answer, not for the searching. Good for: where is X defined or used, is there a setting/flag/env var for Y, how does Z work, " +
-    "what calls this, when and why did this change, which files would a change to W touch. It can also make a change you ask for " +
+    "what calls this, when and why did this change, which files would a change to W touch. " +
+    "It answers about this checkout, uncommitted edits included; to be answered from another commit, name it in the question: " +
+    "\"at origin/main\", \"on branch issue-106\", \"at 1a2b3c4\" (a branch, remote branch, tag or sha already fetched). " +
+    "When the checkout is behind origin, the answer's first line says by how many commits. It can also make a change you ask for " +
     "(edit files, run a program, commit) when you pass act: true; a request that opens with what to do (\"fix ...\", \"add ...\", \"run the tests\") sets it. " +
     "Without it the investigator only reads.",
   serverInstructions:
@@ -73,6 +82,6 @@ export const domain = {
     "is to answer a question (where, how, is there, what calls, why changed); read files yourself when you are about to edit them.",
   replInstructions:
     "A JavaScript REPL over one repository (`repo`: rg, files, read, git), with ready-made scripts. Variables persist. Call `help` once.",
-  fingerprintFiles: () => ["domain.mjs", "repo.mjs", "lib.mjs", "map.mjs", "scan.mjs"].map((f) => path.join(DIR, f)),
+  fingerprintFiles: () => ["domain.mjs", "repo.mjs", "refs.mjs", "lib.mjs", "map.mjs", "scan.mjs"].map((f) => path.join(DIR, f)),
   root: ROOT,
 };

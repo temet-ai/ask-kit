@@ -1,14 +1,16 @@
 import { NOISE } from "../lib.mjs";
+import { atRef } from "../repo.mjs";
 
 export const meta = {
   purpose:
     "The repository at a glance: top-level folders with file counts, the docs an agent should read first (README, AGENTS.md, CLAUDE.md, docs/ARCHITECTURE*), their headings, manifests (Cargo.toml, package.json, pyproject.toml), and recent commits.",
-  params: { depth: "folder depth counted, default 2" },
+  params: { depth: "folder depth counted, default 2", ref: "a commit to answer from instead of the checkout: origin/main, a branch, a tag or a sha (optional)" },
   returns: "{root, files:number, complete, dirs:[{dir, files:number}], docs:[{file, headings}], manifests:[string], recent:[string], recentError?:string}",
   example: 'await scripts.run("overview")',
 };
 
-export default async function ({ repo }, { depth = 2 }) {
+export default async function ({ repo }, { depth = 2, ref }) {
+  repo = atRef(repo, ref);
   const files = await repo.files(NOISE, { max: 200000 });
   const counts = {};
   for (const f of files) {
@@ -34,9 +36,9 @@ export default async function ({ repo }, { depth = 2 }) {
   const manifests = files.filter((f) => /(^|\/)(Cargo\.toml|package\.json|pyproject\.toml|go\.mod)$/.test(f) && f.split("/").length <= 3).slice(0, 30);
   let recent = [], recentError;
   try {
-    recent = (await repo.git("log", "--max-count=8", "--date=short", "--format=%h %ad %s")).split("\n").filter(Boolean);
+    recent = (await repo.git("log", "--max-count=8", "--date=short", "--format=%h %ad %s", ...(repo.commit ? [repo.commit] : []))).split("\n").filter(Boolean);
   } catch (e) {
     recentError = e.message;
   }
-  return { root: repo.root, files: files.total, complete: files.complete, dirs, docs, manifests, recent, ...(recentError ? { recentError } : {}) };
+  return { root: repo.root, ...(repo.commit ? { ref: repo.refName, commit: repo.commit } : {}), files: files.total, complete: files.complete, dirs, docs, manifests, recent, ...(recentError ? { recentError } : {}) };
 }

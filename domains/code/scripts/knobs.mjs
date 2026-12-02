@@ -1,9 +1,10 @@
 import { NOISE, escape } from "../lib.mjs";
+import { atRef } from "../repo.mjs";
 
 export const meta = {
   purpose:
     "Settings, toggles, env vars, CLI flags and named constants about a topic: answers 'is there a setting/flag/env var for X' and 'where is X configured'. One search for the topic's words, then each line sorted into env reads, CLI flags, SCREAMING_CASE constants, config-file entries and settings fields.",
-  params: { topic: "words, e.g. 'embedding batch' or 'retry limit'", path: "folder, optional", max: "hits per kind, default 25" },
+  params: { topic: "words, e.g. 'embedding batch' or 'retry limit'", path: "folder, optional", max: "hits per kind, default 25", ref: "a commit to answer from instead of the checkout: origin/main, a branch, a tag or a sha (optional)" },
   returns: "{words, envReads, cliFlags, constants, configFiles, settingsFields: [{file,line,text}], scanned, complete, checked}",
   example: 'await scripts.run("knobs", { topic: "embedding batch" })',
 };
@@ -17,7 +18,8 @@ const KINDS = {
 };
 const CONFIG_FILE = /\.(toml|ya?ml|json|env|ini|conf|service)$|(^|\/)\.env/;
 
-export default async function ({ repo }, { topic, path, max = 25 }) {
+export default async function ({ repo }, { topic, path, max = 25, ref }) {
+  repo = atRef(repo, ref);
   const words = String(topic ?? "")
     .toLowerCase()
     .split(/[^a-z0-9]+/)

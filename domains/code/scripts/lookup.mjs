@@ -1,6 +1,8 @@
 import nodePath from "node:path";
 import { NOISE, bodyEnd, definitionPattern, escape, spellings } from "../lib.mjs";
 import { defsOf, enclosing, ensureMap, mapped, textHits, usesOf } from "../map.mjs";
+import { refInQuestion } from "../refs.mjs";
+import { atRef } from "../repo.mjs";
 
 export { bodyEnd };
 
@@ -11,6 +13,7 @@ export const meta = {
     question: "the question as asked; its names, files, quoted texts and folders outside the repository are found for you",
     names: "identifiers to look up (array, or one string), instead of or besides the question's",
     path: "folder to search, optional",
+    ref: "a commit to answer from instead of the checkout: origin/main, a branch, a tag or a sha; a question that names one (\"at origin/main\", \"on branch x\") sets it",
     budget: "characters the result may take, default 3900 (a REPL result is clipped at 4000 unless the cell is sent with a larger maxChars); what does not fit is named with the call that reads it",
   },
   returns: "one string, not an object (log or slice it; it has no `.text`): per name, `file:from-to` with numbered lines, then uses as `file:line [in definition] text`; a 'Not shown' list says what is left and how to read it. null when the question names nothing that is in the repository",
@@ -56,7 +59,10 @@ function bodyStart(lines, line) {
   return from;
 }
 
-export default async function ({ repo }, { question, names: asked, path, budget = 3900 }) {
+export default async function ({ repo }, { question, names: asked, path, budget = 3900, ref }) {
+  // A question that names a commit is answered from it.
+  if (ref == null && question) ref = refInQuestion(repo.root, question).ref?.name;
+  repo = atRef(repo, ref);
   const found = named(question);
   const wanted = [...new Set([...[].concat(asked ?? []), ...found.names])];
   const names = wanted.slice(0, MAX_NAMES);
@@ -80,7 +86,7 @@ export default async function ({ repo }, { question, names: asked, path, budget 
   const rel = path == null ? null : nodePath.relative(repo.root, nodePath.resolve(repo.root, path));
   if (rel == null || !(rel.startsWith("..") || nodePath.isAbsolute(rel)))
     try {
-      map = await ensureMap(repo.root, { build: false, budgetMs: 3000 });
+      map = await ensureMap(repo.root, { build: false, budgetMs: 3000, ref: repo.commit, refName: repo.refName });
       if (map?.stale.length) map = null;
     } catch {
       map = null;
@@ -278,7 +284,7 @@ export default async function ({ repo }, { question, names: asked, path, budget 
   }
 
   if (!out.length && !left.length) return null;
-  const searched = `Searched: ${path ?? repo.root}${outside.length ? `, ${outside.join(", ")}` : ""}; git-ignored, generated, vendored and lock files left out.${map ? ` Names from the code map (${map.files.size} files${map.changed ? `, ${map.changed} changed since it was built, read again` : ""}${Object.keys(map.skipped).length ? `; ${Object.keys(map.skipped).length} not mapped, searched with ripgrep` : ""}); scripts.run("map") lists callers through several levels, implementations and writers.` : ""}`;
+  const searched = `Searched: ${path ?? repo.root}${repo.commit ? ` at ${repo.refName} (commit ${repo.commit.slice(0, 10)}), not the checkout` : ""}${outside.length ? `, ${outside.join(", ")}` : ""}; git-ignored, generated, vendored and lock files left out.${map ? ` Names from the code map (${map.files.size} files${map.changed ? `, ${map.changed} changed since it was built, read again` : ""}${Object.keys(map.skipped).length ? `; ${Object.keys(map.skipped).length} not mapped, searched with ripgrep` : ""}); scripts.run("map") lists callers through several levels, implementations and writers.` : ""}`;
   // What is left out comes first, so it is read even when a reader's own limit cuts the end.
   const note = (title, rows, sep) => {
     if (!rows.length) return [];
