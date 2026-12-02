@@ -7,6 +7,15 @@
       "name": "ask-kit",
       "source": "./",
       "description": "One plain-language `ask` tool: a cheap model answers about your past sessions, your code and any kit you add, outside your agent's context."
+    },
+    {
+      "name": "temet",
+      "source": {
+        "source": "git-subdir",
+        "url": "temet-ai/temet-herdr",
+        "path": "plugin"
+      },
+      "description": "TemeT's schedules for Claude Code: the temet-schedules skill to add, change and test a project's schedules, and a gallery of ready ones (morning cleanup, morning report, docs check, triage, release notes, disk sweep)."
     }
   ]
 }
