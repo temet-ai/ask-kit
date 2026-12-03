@@ -56,6 +56,11 @@ if (!record.conversation) {
   const code = 'const book = (await scripts.run("duty", {})).officers.map((name, i) => ({ id: "w" + (i + 1), text: name + " signed the duty book" }));\\nquote(book)';
   const r = await c.callTool({ name: "repl", arguments: { code } });
   if (r.isError) throw new Error(JSON.stringify(r.content));
+  // What agy's limit means for the REPL: a big result asked for whole, and help.
+  const text = (x) => x.content.map((y) => y.text).join("\\n");
+  const big = text(await c.callTool({ name: "repl", arguments: { code: "console.log('c'.repeat(20000)); 'v'.repeat(50000)", maxChars: 50000 } }));
+  const help = text(await c.callTool({ name: "help", arguments: {} }));
+  fs.writeFileSync(${JSON.stringify(path.join(tmp, "probe.json"))}, JSON.stringify({ big, help }));
   await c.close();
   step(0, "user_input", {});
   step(1, "agent_response", usage(1000, 0, 50));
@@ -102,10 +107,21 @@ assert.equal(path.dirname(run1.cwd), path.join(state, "watch", "warm", "agy"), "
 assert.ok(!fs.existsSync(run1.cwd), "the workspace is removed after the run");
 assert.match(run1.agent, /^---\nname: ask-kit\n[\s\S]*\ntools: \[\]\n---\n/, "the agent has no built-in tools");
 assert.match(run1.agent, /quote\(rows, \{ id, text \}\)/, "the agent's prompt tells the investigator about quote");
+assert.match(run1.agent, /Typed API:/, "the scripts and the typed API are in the prompt");
+assert.match(run1.agent, /duty/, "with the kit's scripts");
+assert.doesNotMatch(run1.agent, /call its `help` first/);
+assert.equal(run1.mcp.env.ASK_KIT_OUTPUT_LIMIT, "10000");
+assert.ok(run1.mcp.timeoutSeconds >= 180, "agy waits for a cell as long as the ask may take");
+const probe = JSON.parse(fs.readFileSync(path.join(tmp, "probe.json"), "utf8"));
+assert.ok(probe.big.length < 10_000, `a result asked for whole stays under agy's cut (${probe.big.length})`);
+assert.match(probe.big, /\[clipped: \d+ of 50000 chars\]/, "the REPL clips it and says so");
+assert.match(probe.big, /^console:\nc+/, "console output is kept too");
+assert.match(probe.help, /^The scripts and the typed API are in your instructions\.\n\nVariables: /, "help lists only the variables");
 assert.equal(run1.args[run1.args.indexOf("--model") + 1], "gemini-4-hydrogen-low");
 assert.equal(run1.args[run1.args.indexOf("--output-format") + 1], "stream-json");
 const settings = JSON.parse(run1.args[run1.args.indexOf("--settings") + 1]);
 assert.ok(settings.permissions.deny.includes("command(*)") && settings.permissions.allow.includes("mcp(repl/*)"), "shell denied, the REPL allowed");
+assert.equal(settings.useG1Credits, false, "no AI credits once the quota runs out");
 assert.deepEqual(settings.trustedWorkspaces, [run1.cwd]);
 assert.match(run1.args[run1.args.indexOf("-p") + 1], /^The question:\nlist word for word who is on duty/);
 assert.equal(run1.conversation, null);

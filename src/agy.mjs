@@ -11,6 +11,9 @@ import path from "node:path";
 import { STATE_ROOT } from "./config.mjs";
 
 export const AGY_HOME = path.join(STATE_ROOT, "agy-home");
+// agy cuts an MCP tool result longer than this from the middle and points the model at a file
+// (measured 2026-12-03: 9,653 characters kept, 12,585 cut). The REPL clips below it instead.
+export const AGY_OUTPUT_LIMIT = 10_000;
 const KEEP_MS = 86_400_000;
 
 /**
@@ -57,6 +60,8 @@ export const agySettings = (workspace) =>
       allow: ["mcp(repl/*)"],
       deny: ["command(*)", "unsandboxed(*)", "write_file(*)", "read_file(*)", "read_url(*)", "execute_url(*)", "download_url(*)"],
     },
+    // Never spend AI credits when the plan's quota runs out: the ask fails and another backend is offered.
+    useG1Credits: false,
     notifications: false,
     showFeedbackSurvey: false,
   });

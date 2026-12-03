@@ -190,11 +190,19 @@ A CLI investigator must work through the REPL and nothing else. Each kind does t
   keyring, as over SSH), and on macOS it links `Library` (the login keychain). The REPL server
   gets the real `HOME` back through its `env`.
 - Each ask runs in a workspace of its own, `<state>/warm/agy/<ask id>/`:
-  `.agents/agents/ask-kit.md` is an agent with no built-in tools whose prompt is the instructions,
-  and `.agents/mcp_config.json` starts the REPL with its tools listed up front (`eager`). The
-  workspace is removed when the run ends and written again for a follow-up.
+  `.agents/agents/ask-kit.md` is an agent with no built-in tools whose prompt is the instructions
+  and, as for the API loop, the scripts and the typed API, so the investigator does not spend two
+  steps on `help` (`ASK_KIT_HELP_IN_PROMPT=1` makes `help` list only the variables).
+  `.agents/mcp_config.json` starts the REPL with its tools listed up front (`eager`) and a
+  `timeoutSeconds` as long as the ask (agy stops a tool call at 180 s otherwise). The workspace
+  is removed when the run ends and written again for a follow-up.
+- agy cuts a tool result over 10,000 characters from the middle and points the model at a file it
+  cannot read. `ASK_KIT_OUTPUT_LIMIT=10000` makes the REPL clip below that itself, with the
+  shape of the value. On nine real questions (2026-12-03) these two changes took the asks from
+  47 model steps and 346 s to 34 steps and 254 s, and from 11 cut results to none.
 - `--agent ask-kit`, `--settings` (`toolPermission: "always-proceed"`, `mcp(repl/*)` allowed;
-  `command`, `unsandboxed`, file and URL tools denied), `--disable-slash-commands` and
+  `command`, `unsandboxed`, file and URL tools denied; `useG1Credits: false`, so an ask never
+  spends AI credits once the plan's quota is used up), `--disable-slash-commands` and
   `--output-format stream-json`. A follow-up passes `--conversation <id>`.
 - The `result` event's usage totals the whole conversation, so the ask's usage is the sum of this
   run's `step_update` events. `input_tokens` leave out the cached part.

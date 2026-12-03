@@ -167,6 +167,8 @@ ask-kit sets most of these itself when it starts a server. You set them to run a
 | `ASK_KIT_INNER` | `1` starts the investigator's face of the server: the REPL tools, and no `ask`. |
 | `ASK_KIT_SESSION` | The calling session's id. `ask-kit ask` sets `shell-<pid>` when it is unset. The benchmark sets one per run. |
 | `ASK_KIT_CALLER` | In an investigator's server: the session it acts for, 1 to 120 characters of `A-Z a-z 0-9 . _ : -`. A snapshot made for a caller is restored only for that caller. |
+| `ASK_KIT_OUTPUT_LIMIT` | In an investigator's server: the longest tool result its client takes whole. The REPL clips below it, leaving room for the client's frame. `ask` sets `10000` for an `agy-cli` investigator. |
+| `ASK_KIT_HELP_IN_PROMPT` | In an investigator's server: `1` when the investigator's prompt already holds the scripts and the typed API, so `help` lists only the variables. Set for an `agy-cli` investigator. |
 | `ASK_KIT_ACT` | In an investigator's server: `1` when the caller asked for a change, so the domain builds its acting globals. `ask` sets it for each investigator it starts; anything else is read-only. |
 | `ASK_KIT_INHERIT` | In an investigator's server: the session whose saved variables it starts from when it has none (a fork of a warm session). |
 | `ASK_KIT_CODE_ROOT` | The repository the `code` domain reads. Default: the git top level of the working directory. |

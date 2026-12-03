@@ -47,6 +47,13 @@ const CALLER = /^[A-Za-z0-9._:-]{1,120}$/.test(process.env.ASK_KIT_CALLER ?? "")
 const INHERIT = process.env.ASK_KIT_INHERIT?.trim() || null;
 const SNAPSHOT_MAX_BYTES = 64 * 1024 * 1024;
 const DEFAULT_MAX_CHARS = 4_000;
+// Set by a client that cuts a tool result longer than this (agy: 10,000 characters, from the middle,
+// pointing at a file the investigator cannot read). The REPL clips below it instead, with the shape
+// of the value, leaving room for the client's frame and this cell's notes.
+const OUTPUT_LIMIT = Number(process.env.ASK_KIT_OUTPUT_LIMIT) || null;
+const ROOM = OUTPUT_LIMIT ? OUTPUT_LIMIT - 1_500 : Infinity;
+// Set when the client's prompt already holds the scripts and the typed API: `help` lists the variables.
+const HELP_IN_PROMPT = process.env.ASK_KIT_HELP_IN_PROMPT === "1";
 
 fs.mkdirSync(STATE_DIR, { recursive: true, mode: 0o700 });
 const journalPath = (id) => path.join(STATE_DIR, `${slug(id)}.jsonl`);
@@ -382,8 +389,9 @@ async function runCell(code, maxChars, timeoutSeconds) {
     startupNote = null;
   }
   if (libChange?.errors.length) parts.push(`[scripts that failed to load: ${libChange.errors.join("; ")}]`);
-  if (logs.length) parts.push(`console:\n${safeJson(logs.join("\n"), Math.max(4000, maxChars))}`);
-  const resultText = ok ? safeJson(value, maxChars) : `Error: ${errorText}`;
+  if (logs.length) parts.push(`console:\n${safeJson(logs.join("\n"), Math.min(Math.max(4000, maxChars), Math.floor(ROOM / 2)))}`);
+  const used = parts.reduce((n, p) => n + p.length + 1, 0);
+  const resultText = ok ? safeJson(value, Math.max(200, Math.min(maxChars, ROOM - used))) : `Error: ${errorText}`;
   parts.push(resultText);
   const key = cellKey(code, declared);
   const seen = seenCells.get(key);
@@ -470,7 +478,7 @@ replTool(
       "Every character returned stays in the conversation, so return the answer, not the data: keep data in variables. Call `help` for the scripts and the typed API.",
     inputSchema: {
       code: z.string().describe("JavaScript to run"),
-      maxChars: z.number().int().min(200).optional().describe(`Clip the result at this many characters (default ${DEFAULT_MAX_CHARS})`),
+      maxChars: z.number().int().min(200).optional().describe(`Clip the result at this many characters (default ${DEFAULT_MAX_CHARS}${OUTPUT_LIMIT ? `, at most ${ROOM}` : ""})`),
       timeoutSeconds: z.number().int().min(1).max(900).optional().describe("Default 120"),
     },
   },
@@ -485,6 +493,7 @@ replTool(
 replTool("help", { description: "The ready-made scripts with their parameters and results, the typed API of every REPL global, and this session's variables." }, async () => {
   await refreshScripts();
   const h = helpText();
+  if (HELP_IN_PROMPT) return { content: [{ type: "text", text: `The scripts and the typed API are in your instructions.\n\n${h.variables}` }] };
   return { content: [{ type: "text", text: [h.library, "", h.variables].join("\n") }] };
 });
 
