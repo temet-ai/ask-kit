@@ -23,7 +23,7 @@ import path from "node:path";
 import { ROOT, loadConfig, resolveKey } from "./config.mjs";
 import { API_PRESETS } from "./providers.mjs";
 import { runCli } from "./platform.mjs";
-import { AGY_OUTPUT_LIMIT, agyEnv, agySettings, agyWorkspace, eager, realHome } from "./agy.mjs";
+import { AGY_OVERFLOW, agyEnv, agySettings, agyWorkspace, eager, realHome } from "./agy.mjs";
 import { ollamaChat, OLLAMA_DEFAULT_CTX } from "./ollama.mjs";
 import { parseDo, runShot, shotFooter } from "./shots.mjs";
 import { checkCitations } from "./citations.mjs";
@@ -462,16 +462,17 @@ export function registerAsk(server, ctx) {
       name: "ask-kit",
       description: `ask-kit investigator for ${domainName}: answers one question through the repl MCP tool.`,
       // The scripts and the typed API go in the prompt, as for the API loop: it saves the two steps a
-      // call of `help` takes, and agy would cut a help longer than its tool-result limit.
+      // call of `help` takes, and agy would show a help longer than its tool-result limit only in part.
       prompt:
         `${fs.readFileSync(INSTRUCTIONS, "utf8")}\n\nWork only through the \`repl\` MCP server's \`repl\` tool; do not run shell commands or read files yourself. ` +
-        `The scripts and the typed API are below, so there is no need to call \`help\`. A result longer than ${AGY_OUTPUT_LIMIT - 1_500} characters is clipped: keep data in variables and return what you need.\n\n` +
+        `The scripts and the typed API are below, so there is no need to call \`help\`. ` +
+        `When a tool result says its output was truncated and gives a file, the whole output is in that file: \`fullOutput(file)\` in the REPL returns it as a string, to search or slice there. Do not answer from the preview.\n\n` +
         `${QUOTE_HOW.trim()}\n\n${D.openWith ?? ""}${await ctx.helpText()}`,
       mcpServers: {
         repl: {
           command: process.execPath,
           args: [SERVER],
-          env: { ...replEnv(null, `ask-${askId}`), HOME: realHome(), ASK_KIT_OUTPUT_LIMIT: String(AGY_OUTPUT_LIMIT), ASK_KIT_HELP_IN_PROMPT: "1" },
+          env: { ...replEnv(null, `ask-${askId}`), HOME: realHome(), ASK_KIT_HELP_IN_PROMPT: "1", ASK_KIT_FULL_OUTPUT_DIR: AGY_OVERFLOW },
           tools: eager(["repl", "help", "reset", "load"]),
           // agy stops a tool call after 180 s unless told; a shot may take 900 s.
           timeoutSeconds: Math.max(180, Math.ceil(timeoutMs / 1000)),

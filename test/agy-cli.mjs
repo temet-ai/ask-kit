@@ -56,11 +56,17 @@ if (!record.conversation) {
   const code = 'const book = (await scripts.run("duty", {})).officers.map((name, i) => ({ id: "w" + (i + 1), text: name + " signed the duty book" }));\\nquote(book)';
   const r = await c.callTool({ name: "repl", arguments: { code } });
   if (r.isError) throw new Error(JSON.stringify(r.content));
-  // What agy's limit means for the REPL: a big result asked for whole, and help.
+  // agy saves a long result whole under brain/<conversation>/; the REPL reads it there and nowhere else.
   const text = (x) => x.content.map((y) => y.text).join("\\n");
-  const big = text(await c.callTool({ name: "repl", arguments: { code: "console.log('c'.repeat(20000)); 'v'.repeat(50000)", maxChars: 50000 } }));
+  const big = text(await c.callTool({ name: "repl", arguments: { code: "'v'.repeat(50000)", maxChars: 50000 } }));
+  const saved = mcp.env.ASK_KIT_FULL_OUTPUT_DIR + "/conv-1/.system_generated/steps/2/output.txt";
+  fs.mkdirSync(saved.replace(/\\/[^/]*$/, ""), { recursive: true });
+  fs.writeFileSync(saved, "row 1\\nrow 300: MIDDLE\\nrow 600");
+  const read = text(await c.callTool({ name: "repl", arguments: { code: "fullOutput(" + JSON.stringify("file://" + saved) + ").split('\\\\n')[1]" } }));
+  const outside = text(await c.callTool({ name: "repl", arguments: { code: "fullOutput(" + JSON.stringify(${JSON.stringify(path.join(tmp, "home", ".gemini", "antigravity-cli", "antigravity-oauth-token"))}) + ")" } }));
+  const climb = text(await c.callTool({ name: "repl", arguments: { code: "fullOutput('../../../../../home/.gemini/antigravity-cli/antigravity-oauth-token')" } }));
   const help = text(await c.callTool({ name: "help", arguments: {} }));
-  fs.writeFileSync(${JSON.stringify(path.join(tmp, "probe.json"))}, JSON.stringify({ big, help }));
+  fs.writeFileSync(${JSON.stringify(path.join(tmp, "probe.json"))}, JSON.stringify({ big, read, outside, climb, help }));
   await c.close();
   step(0, "user_input", {});
   step(1, "agent_response", usage(1000, 0, 50));
@@ -110,18 +116,21 @@ assert.match(run1.agent, /quote\(rows, \{ id, text \}\)/, "the agent's prompt te
 assert.match(run1.agent, /Typed API:/, "the scripts and the typed API are in the prompt");
 assert.match(run1.agent, /duty/, "with the kit's scripts");
 assert.doesNotMatch(run1.agent, /call its `help` first/);
-assert.equal(run1.mcp.env.ASK_KIT_OUTPUT_LIMIT, "10000");
+assert.match(run1.agent, /fullOutput\(file\)/, "the prompt says how to read a result agy showed only in part");
+assert.equal(run1.mcp.env.ASK_KIT_FULL_OUTPUT_DIR, path.join(agyHome, ".gemini", "antigravity-cli", "brain"));
 assert.ok(run1.mcp.timeoutSeconds >= 180, "agy waits for a cell as long as the ask may take");
 const probe = JSON.parse(fs.readFileSync(path.join(tmp, "probe.json"), "utf8"));
-assert.ok(probe.big.length < 10_000, `a result asked for whole stays under agy's cut (${probe.big.length})`);
-assert.match(probe.big, /\[clipped: \d+ of 50000 chars\]/, "the REPL clips it and says so");
-assert.match(probe.big, /^console:\nc+/, "console output is kept too");
+assert.match(probe.big, /^v{50000}\n/, "the REPL returns a result asked for whole, whole");
+assert.equal(probe.read.split("\n")[0], "row 300: MIDDLE", "fullOutput reads what agy saved");
+assert.match(probe.outside, /^Error: Error: fullOutput reads only the files under /, "and nothing outside that folder");
+assert.match(probe.climb, /^Error: Error: fullOutput reads only the files under /, "not even by climbing out of it");
 assert.match(probe.help, /^The scripts and the typed API are in your instructions\.\n\nVariables: /, "help lists only the variables");
 assert.equal(run1.args[run1.args.indexOf("--model") + 1], "gemini-4-hydrogen-low");
 assert.equal(run1.args[run1.args.indexOf("--output-format") + 1], "stream-json");
 const settings = JSON.parse(run1.args[run1.args.indexOf("--settings") + 1]);
 assert.ok(settings.permissions.deny.includes("command(*)") && settings.permissions.allow.includes("mcp(repl/*)"), "shell denied, the REPL allowed");
 assert.equal(settings.useG1Credits, false, "no AI credits once the quota runs out");
+assert.ok(settings.permissions.deny.includes("read_file(*)"), "agy's own file tools read nothing");
 assert.deepEqual(settings.trustedWorkspaces, [run1.cwd]);
 assert.match(run1.args[run1.args.indexOf("-p") + 1], /^The question:\nlist word for word who is on duty/);
 assert.equal(run1.conversation, null);

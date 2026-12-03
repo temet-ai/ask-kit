@@ -47,13 +47,18 @@ const CALLER = /^[A-Za-z0-9._:-]{1,120}$/.test(process.env.ASK_KIT_CALLER ?? "")
 const INHERIT = process.env.ASK_KIT_INHERIT?.trim() || null;
 const SNAPSHOT_MAX_BYTES = 64 * 1024 * 1024;
 const DEFAULT_MAX_CHARS = 4_000;
-// Set by a client that cuts a tool result longer than this (agy: 10,000 characters, from the middle,
-// pointing at a file the investigator cannot read). The REPL clips below it instead, with the shape
-// of the value, leaving room for the client's frame and this cell's notes.
-const OUTPUT_LIMIT = Number(process.env.ASK_KIT_OUTPUT_LIMIT) || null;
-const ROOM = OUTPUT_LIMIT ? OUTPUT_LIMIT - 1_500 : Infinity;
 // Set when the client's prompt already holds the scripts and the typed API: `help` lists the variables.
 const HELP_IN_PROMPT = process.env.ASK_KIT_HELP_IN_PROMPT === "1";
+// Set by a client that shows a long tool result only in part and saves it whole in this folder
+// (agy). `fullOutput(file)` returns such a file's text; it opens nothing outside the folder.
+const FULL_OUTPUT_DIR = process.env.ASK_KIT_FULL_OUTPUT_DIR || null;
+function fullOutput(file) {
+  const want = String(file).startsWith("file://") ? new URL(String(file)).pathname : String(file);
+  const dir = fs.realpathSync(FULL_OUTPUT_DIR);
+  const real = fs.realpathSync(path.resolve(dir, want));
+  if (!real.startsWith(dir + path.sep)) throw new Error(`fullOutput reads only the files under ${dir}`);
+  return fs.readFileSync(real, "utf8");
+}
 
 fs.mkdirSync(STATE_DIR, { recursive: true, mode: 0o700 });
 const journalPath = (id) => path.join(STATE_DIR, `${slug(id)}.jsonl`);
@@ -193,6 +198,7 @@ function newContext() {
     ask: { kit: askKit },
     tk: toolkit,
     ...toolkit,
+    ...(FULL_OUTPUT_DIR ? { fullOutput } : {}),
     console: { log: sink("log"), info: sink("info"), warn: sink("warn"), error: sink("error") },
   });
   baseline = new Set(Object.getOwnPropertyNames(vm.runInContext("globalThis", context)));
@@ -389,9 +395,8 @@ async function runCell(code, maxChars, timeoutSeconds) {
     startupNote = null;
   }
   if (libChange?.errors.length) parts.push(`[scripts that failed to load: ${libChange.errors.join("; ")}]`);
-  if (logs.length) parts.push(`console:\n${safeJson(logs.join("\n"), Math.min(Math.max(4000, maxChars), Math.floor(ROOM / 2)))}`);
-  const used = parts.reduce((n, p) => n + p.length + 1, 0);
-  const resultText = ok ? safeJson(value, Math.max(200, Math.min(maxChars, ROOM - used))) : `Error: ${errorText}`;
+  if (logs.length) parts.push(`console:\n${safeJson(logs.join("\n"), Math.max(4000, maxChars))}`);
+  const resultText = ok ? safeJson(value, maxChars) : `Error: ${errorText}`;
   parts.push(resultText);
   const key = cellKey(code, declared);
   const seen = seenCells.get(key);
@@ -478,7 +483,7 @@ replTool(
       "Every character returned stays in the conversation, so return the answer, not the data: keep data in variables. Call `help` for the scripts and the typed API.",
     inputSchema: {
       code: z.string().describe("JavaScript to run"),
-      maxChars: z.number().int().min(200).optional().describe(`Clip the result at this many characters (default ${DEFAULT_MAX_CHARS}${OUTPUT_LIMIT ? `, at most ${ROOM}` : ""})`),
+      maxChars: z.number().int().min(200).optional().describe(`Clip the result at this many characters (default ${DEFAULT_MAX_CHARS})`),
       timeoutSeconds: z.number().int().min(1).max(900).optional().describe("Default 120"),
     },
   },

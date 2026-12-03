@@ -11,9 +11,12 @@ import path from "node:path";
 import { STATE_ROOT } from "./config.mjs";
 
 export const AGY_HOME = path.join(STATE_ROOT, "agy-home");
-// agy cuts an MCP tool result longer than this from the middle and points the model at a file
-// (measured 2026-12-03: 9,653 characters kept, 12,585 cut). The REPL clips below it instead.
-export const AGY_OUTPUT_LIMIT = 10_000;
+// agy shows the model at most about 10,000 characters of a tool result (measured 2026-12-03: 9,653
+// shown whole, 12,585 cut). It saves a longer one whole under brain/<conversation>/ and tells the
+// model the file. The investigator may not read files itself (agy's view_file reads anywhere once
+// allowed), so the REPL reads that file for it with `fullOutput`, which opens nothing outside this
+// folder.
+export const AGY_OVERFLOW = path.join(AGY_HOME, ".gemini", "antigravity-cli", "brain");
 const KEEP_MS = 86_400_000;
 
 /**
@@ -23,7 +26,7 @@ const KEEP_MS = 86_400_000;
  * that leaves XDG_CONFIG_HOME unset (infra, deus) otherwise found neither (2026-12-03).
  */
 export function agyEnv(env) {
-  fs.mkdirSync(AGY_HOME, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(AGY_OVERFLOW, { recursive: true, mode: 0o700 });
   pruneAgy();
   const home = env.HOME || os.homedir();
   // Where there is no keyring (a machine reached over SSH), agy keeps its sign-in in this file.

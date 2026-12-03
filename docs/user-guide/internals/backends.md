@@ -192,14 +192,20 @@ A CLI investigator must work through the REPL and nothing else. Each kind does t
 - Each ask runs in a workspace of its own, `<state>/warm/agy/<ask id>/`:
   `.agents/agents/ask-kit.md` is an agent with no built-in tools whose prompt is the instructions
   and, as for the API loop, the scripts and the typed API, so the investigator does not spend two
-  steps on `help` (`ASK_KIT_HELP_IN_PROMPT=1` makes `help` list only the variables).
+  steps on `help`, which agy would also show only in part (`ASK_KIT_HELP_IN_PROMPT=1` makes `help`
+  list only the variables).
   `.agents/mcp_config.json` starts the REPL with its tools listed up front (`eager`) and a
   `timeoutSeconds` as long as the ask (agy stops a tool call at 180 s otherwise). The workspace
   is removed when the run ends and written again for a follow-up.
-- agy cuts a tool result over 10,000 characters from the middle and points the model at a file it
-  cannot read. `ASK_KIT_OUTPUT_LIMIT=10000` makes the REPL clip below that itself, with the
-  shape of the value. On nine real questions (2026-12-03) these two changes took the asks from
-  47 model steps and 346 s to 34 steps and 254 s, and from 11 cut results to none.
+- agy shows the model at most about 10,000 characters of a tool result. It saves a longer one whole
+  under `agy-home/.gemini/antigravity-cli/brain/<conversation>/` and gives the model the file,
+  showing the start and the end. The investigator cannot read files itself: agy's `view_file`,
+  once allowed, read a file outside the workspace too (tried 2026-12-03), and agy's deny rules win
+  over any allow, so no one folder can be let through. So the REPL has `fullOutput(file)`
+  (`ASK_KIT_FULL_OUTPUT_DIR`), which returns such a file's text and opens nothing outside that
+  folder, and the prompt tells the investigator to read the whole output rather than answer from
+  the preview. Before this, 11 results in nine real asks lost their middle, and two asks answered
+  straight after one.
 - `--agent ask-kit`, `--settings` (`toolPermission: "always-proceed"`, `mcp(repl/*)` allowed;
   `command`, `unsandboxed`, file and URL tools denied; `useG1Credits: false`, so an ask never
   spends AI credits once the plan's quota is used up), `--disable-slash-commands` and
