@@ -69,7 +69,7 @@ A backend entry always has a `kind`. The other keys depend on the kind.
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
-| `kind` | `"api"`, `"claude-cli"`, `"codex-cli"` or `"copilot-cli"` | none, required | How the investigator runs. An unknown kind fails the ask with `backend <name> has unknown kind`. |
+| `kind` | `"api"`, `"claude-cli"`, `"codex-cli"`, `"copilot-cli"` or `"agy-cli"` | none, required | How the investigator runs. An unknown kind fails the ask with `backend <name> has unknown kind`. |
 | `model` | string | none | The model id. For an agent CLI it is passed with `--model` (`-m` for Codex) and left out when empty or missing, so the CLI uses its own default. For `api` it is the `model` field of the request. |
 
 ### Keys for `kind: "api"`
@@ -95,11 +95,12 @@ journal.
 
 | Key | Kinds | Type | Default | What it does |
 |---|---|---|---|---|
-| `bin` | `claude-cli`, `codex-cli`, `copilot-cli` | string | `claude`, `codex`, `copilot` | The program to run. A path or a name on `PATH`. |
+| `bin` | `claude-cli`, `codex-cli`, `copilot-cli`, `agy-cli` | string | `claude`, `codex`, `copilot`, `agy` | The program to run. A path or a name on `PATH`. |
 | `isolate` | `codex-cli` | boolean | `true` | `false` stops ask-kit passing `--ignore-user-config --ignore-rules`, so the investigator also loads your Codex `config.toml` and rules. |
 
-`claude-cli` and `codex-cli` are warmed once and forked per question. `copilot-cli` starts fresh
-each question. See [Backends](../internals/backends.md).
+`claude-cli` and `codex-cli` are warmed once and forked per question. `copilot-cli` and `agy-cli`
+start fresh each question. `agy-cli` runs agy with a HOME of ask-kit's own, so none of your agy
+settings, rules, skills, hooks or MCP servers load; it uses your Gemini quota (`agy usage`). See [Backends](../internals/backends.md).
 
 ### Key references
 
@@ -199,9 +200,9 @@ only for the asks that pass the time; the journal row keeps the winner's time an
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
-| `backend` | string | `backends.default` | Name of a backend: an `api` backend, or a `claude-cli`, `codex-cli` or `copilot-cli` one. The router asks it for one word naming the domain. |
+| `backend` | string | `backends.default` | Name of a backend: an `api` backend, or a `claude-cli`, `codex-cli`, `copilot-cli` or `agy-cli` one. The router asks it for one word naming the domain. |
 | `model` | string | that backend's `model` | A different (usually cheaper) model for the routing call. Setup never writes it. |
-| `timeoutMs` | number | `8000` for an API, `15000` for `claude-cli`, `20000` for `codex-cli` and `copilot-cli` | How long the routing call may take. Past it, session history answers. |
+| `timeoutMs` | number | `8000` for an API, `15000` for `claude-cli`, `20000` for `codex-cli`, `copilot-cli` and `agy-cli` | How long the routing call may take. Past it, session history answers. |
 | `body` | object | `{"reasoning": {"enabled": false}}` on the `openrouter` preset, else none | Extra fields for the routing call's request. A reasoning model can spend the call's 200 tokens thinking and reply with nothing, so OpenRouter is told not to reason. |
 
 Setup asks which model routes, suggests the investigator's, and writes the answer: `{ "backend":
@@ -213,7 +214,9 @@ An agent CLI is called once per routed question in print mode, from the temp fol
 tools, no MCP servers and none of your own settings, hooks, plugins or instructions:
 `claude -p --tools "" --strict-mcp-config --setting-sources "" --no-session-persistence`,
 `codex exec --ignore-user-config --ignore-rules --ephemeral -s read-only` at low reasoning effort,
-or `copilot -p --no-custom-instructions --disable-builtin-mcps --deny-tool shell --deny-tool write`.
+`copilot -p --no-custom-instructions --disable-builtin-mcps --deny-tool shell --deny-tool write`,
+or `agy -p --agent route` with ask-kit's own HOME, in a workspace whose agent has no tools
+(about 6 seconds on `gemini-4-hydrogen-low`).
 It starts before it answers, so routing takes longer than through an API: about 4 seconds for
 `claude` on Haiku and 7.6 seconds for `codex`, against about one second for an API. Only a question
 that steps 1 to 4 below leave open makes the call.

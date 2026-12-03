@@ -40,7 +40,7 @@ export function investigatorChoices(d) {
         note: `${m.note}; ${AGENT_CLIS[kind].forks ? "warmed once and forked per question" : "starts fresh each question (no fork)"}`,
         ready: c.signedIn !== false,
         needs: c.signedIn === false ? `signing in to ${c.label}` : null,
-        rank: 30 + (kind === "claude-cli" ? 0 : kind === "codex-cli" ? 2 : 4) + k,
+        rank: 30 + (kind === "claude-cli" ? 0 : kind === "codex-cli" ? 2 : kind === "agy-cli" ? 3 : 4) + k,
         cost: "uses your subscription",
       });
     }
@@ -61,13 +61,14 @@ export function routerChoices(d) {
   const speed = (kind, model) =>
     kind === "claude-cli" ? (model === "haiku" ? "about 4 s per routed question" : "slower than haiku per routed question")
     : kind === "codex-cli" ? "about 8 s per routed question"
-    : kind === "copilot-cli" ? "starts Copilot for each routed question" : null;
+    : kind === "copilot-cli" ? "starts Copilot for each routed question"
+    : kind === "agy-cli" ? "starts agy for each routed question" : null;
   return investigatorChoices(d)
     .filter((c) => c.ready)
     .map((c) => {
       const [kind, model] = c.id.split(/:(.*)/s);
       const s = speed(kind, model);
-      if (s) return { ...c, note: `${s} · ${kind === "copilot-cli" ? "uses premium requests" : "nothing extra on your subscription"}` };
+      if (s) return { ...c, note: `${s} · ${kind === "copilot-cli" ? "uses premium requests" : kind === "agy-cli" ? "uses your Gemini quota" : "nothing extra on your subscription"}` };
       if (API_PRESETS[kind]?.local) return { ...c, note: "free and private; small local models pick worse" };
       return { ...c, note: `about 1 s per routed question · a fraction of a cent` };
     });

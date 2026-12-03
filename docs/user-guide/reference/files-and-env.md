@@ -53,6 +53,8 @@ slashes removed and every other run of characters outside `A-Z a-z 0-9 . _ -` tu
 | `<state>/warm/threads/<caller>--<ask id>.json` | asks from a client that takes tasks | The same record as `last-<caller>.json`, kept per ask so a follow-up sent with that ask's id continues it. Removed after a day. |
 | `<state>/warm/cwd/` | every ask | The working directory the agent CLIs run in. Their own transcripts land under it, and the sessions domain leaves any session there out. |
 | `<state>/warm/mcp-*.json`, `copilot-mcp-*.json` | `claude-cli`, `copilot-cli` asks | A per-ask MCP config naming the REPL server. Removed when the ask ends. |
+| `<state>/warm/agy/<ask id>/` | `agy-cli` asks | The ask's agy workspace: `.agents/agents/ask-kit.md` (the instructions) and `.agents/mcp_config.json` (the REPL server). Removed when the run ends. |
+| `<STATE_ROOT>/agy-home/` | `agy-cli` asks and routing | The HOME agy runs with, so it loads none of your `~/.gemini`. agy keeps its conversations, logs and settings there; what is older than a day is removed. `router/` holds the routing agent. |
 | `<STATE_ROOT>/router/<caller>.jsonl` | the router | One line per routed ask: `at`, `question` (500 characters), `domain`, `how`, `routeMs`, `routeError`. An ask answered with a task adds a line with `task` and `afterMs`, and another with `task`, `done` and `ms` when the task ends. |
 | `<STATE_ROOT>/router/threads-<caller>.json` | the router | The asks that became tasks in the last day, by task id: `domain`, `backend`, `root` (the first ask of the conversation), `at` and `question` (80 characters). A follow-up sent with a task id is routed from it. |
 | `<STATE_ROOT>/router/last-<caller>.json` | the router | `{ domain, at }`: the domain that answered last, for follow-ups. |
@@ -123,7 +125,7 @@ The sessions domain reads these. It never writes them.
 `~` is `os.homedir()` on every system.
 
 The investigator CLIs ask-kit starts (`claude -p`, `codex exec`, `copilot -p`) write their own
-transcripts in those same stores.
+transcripts in those same stores. `agy -p` writes its own under `<STATE_ROOT>/agy-home/`.
 
 ## Other files read
 

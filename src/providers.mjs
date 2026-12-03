@@ -91,6 +91,13 @@ export const AGENT_CLIS = {
     forks: false,
     models: [{ id: "", note: "Copilot's configured default" }],
   },
+  "agy-cli": {
+    label: "Antigravity CLI (your Google AI plan's Gemini quota)",
+    bin: "agy",
+    // No fork: each question starts fresh in a workspace whose agent holds the instructions.
+    forks: false,
+    models: [{ id: "gemini-4-hydrogen-low", note: "fast, light reasoning" }, { id: "gemini-4-hydrogen-medium", note: "more reasoning on hard questions" }],
+  },
 };
 
 /** Coding agents whose transcripts ask-kit can read, and that it can install its tool into. */

@@ -2,11 +2,13 @@
 //
 // The calling agent pays for one tool call and the answer's text. The investigator works from a
 // fixed prefix (instructions, scripts, typed API) built once and reused, so each question pays
-// only for its own work. Which model does it is config (`ask-kit setup`); four kinds:
+// only for its own work. Which model does it is config (`ask-kit setup`); five kinds:
 //
 //   claude-cli   `claude -p` warmed once, then `--resume <warm> --fork-session` per question
 //   codex-cli    `codex exec` warmed once, then `codex exec fork <warm>` per question
 //   copilot-cli  `copilot -p` per question, instructions in the prompt (Copilot cannot fork)
+//   agy-cli      `agy -p` per question, in a workspace whose agent holds the instructions, with a
+//                HOME of its own so none of the person's agy setup comes along (src/agy.mjs)
 //   api          any OpenAI-compatible chat API: ask-kit runs the loop, the model calls a `repl`
 //                tool (or writes ```js cells), and the provider's prompt cache serves the prefix
 //
@@ -21,6 +23,7 @@ import path from "node:path";
 import { ROOT, loadConfig, resolveKey } from "./config.mjs";
 import { API_PRESETS } from "./providers.mjs";
 import { runCli } from "./platform.mjs";
+import { agyEnv, agySettings, agyWorkspace, eager, realHome } from "./agy.mjs";
 import { ollamaChat, OLLAMA_DEFAULT_CTX } from "./ollama.mjs";
 import { parseDo, runShot, shotFooter } from "./shots.mjs";
 import { checkCitations } from "./citations.mjs";
@@ -441,6 +444,61 @@ export function registerAsk(server, ctx) {
       costUsd: null,
       premiumRequests: usage.reduce((s, u) => s + Number(u.cost ?? 0), 0),
       usage: { input: usage.reduce((s, u) => s + (u.inputTokens ?? 0), 0), cacheRead: usage.reduce((s, u) => s + (u.cacheReadTokens ?? 0), 0), output: usage.reduce((s, u) => s + (u.outputTokens ?? 0), 0) },
+    };
+  }
+
+  // ---- agy-cli ----
+
+  // `agy -p` per question in a workspace of its own, under ask-kit's agy home (src/agy.mjs): the
+  // instructions are the workspace agent's system prompt, the REPL its only MCP server. agy cannot
+  // fork; a follow-up resumes the conversation (--conversation) in the same workspace.
+  async function askAgy(b, question, timeoutMs, cont, signal) {
+    const be = BACKENDS[b];
+    const held = cont ? readShots() : null;
+    const prev = cont ? readLast()[b] ?? null : null;
+    if (cont && !prev && !held) throw new Error(`nothing to continue: no earlier ${b} question in this session`);
+    const askId = prev?.askId ?? held?.askId ?? crypto.randomUUID();
+    const ws = agyWorkspace(path.join(WARM_DIR, "agy", askId), {
+      name: "ask-kit",
+      description: `ask-kit investigator for ${domainName}: answers one question through the repl MCP tool.`,
+      prompt: `${fs.readFileSync(INSTRUCTIONS, "utf8")}\n\nWork only through the \`repl\` MCP server's tools (call its \`help\` first); do not run shell commands or read files yourself.\n\n${QUOTE_HOW.trim()}`,
+      mcpServers: { repl: { command: process.execPath, args: [SERVER], env: { ...replEnv(null, `ask-${askId}`), HOME: realHome() }, tools: eager(["repl", "help", "reset", "load"]) } },
+    });
+    const started = Date.now();
+    const r = await run(
+      be.bin ?? "agy",
+      [
+        "-p", prev ? question + rulesFor() : `The question:\n${question}${rulesFor()}`,
+        "--agent", "ask-kit",
+        ...(prev?.innerSession ? ["--conversation", prev.innerSession] : []),
+        ...(be.model ? ["--model", be.model] : []),
+        ...(be.effort ? ["--effort", be.effort] : []),
+        "--settings", agySettings(ws),
+        "--disable-slash-commands",
+        "--output-format", "stream-json",
+      ],
+      { cwd: ws, env: agyEnv(childEnv()), timeoutMs, signal },
+    ).finally(() => fs.rmSync(ws, { recursive: true, force: true }));
+    const ev = jsonLines(r.out);
+    const res = ev.find((e) => e.event === "result")?.result ?? null;
+    const answer = String(res?.response ?? "").trim();
+    if (!answer && r.timedOut) throw new Error(stoppedAtLimit("agy", r));
+    if (!answer) throw new Error(`agy ${res ? `ended ${res.status}: ${res.error ?? "no answer"}` : `exited ${r.code}: ${r.err || r.out}`}`.slice(0, 800));
+    writeLast(b, { askId, innerSession: res.conversation_id || prev?.innerSession });
+    // The result's usage totals the whole conversation, earlier questions included; the steps of this
+    // run have their own. agy's input_tokens leave out the cached part.
+    const steps = ev.filter((e) => e.event === "step_update" && e.step_update?.state === "DONE").map((e) => e.step_update);
+    const sum = (k) => steps.reduce((s, x) => s + (x.usage?.[k] ?? 0), 0);
+    return {
+      answer,
+      quotesFrom: `ask-${askId}`,
+      ok: res.status === "SUCCESS",
+      model: be.model || "agy default",
+      continued: !!prev,
+      cells: steps.filter((x) => /^mcp_repl_/.test(x.tool_name ?? "")).length,
+      ms: Date.now() - started,
+      costUsd: null,
+      usage: { input: sum("input_tokens"), cacheRead: sum("cache_read_tokens"), output: sum("output_tokens") + sum("thinking_tokens") },
     };
   }
 
@@ -910,7 +968,7 @@ export function registerAsk(server, ctx) {
     };
   }
 
-  const KINDS = { "claude-cli": askClaude, "codex-cli": askCodex, "copilot-cli": askCopilot, api: askApi };
+  const KINDS = { "claude-cli": askClaude, "codex-cli": askCodex, "copilot-cli": askCopilot, "agy-cli": askAgy, api: askApi };
 
   // A hedge (config `hedge`): once a new ask passes the kit's usual time with no answer, a second
   // backend takes the same question in the background, as a shadow run does; the first good answer
@@ -963,7 +1021,7 @@ export function registerAsk(server, ctx) {
   // ---- shots: a kit script with no model ----
 
   // Kinds whose investigator works in the REPL ask-<askId>, so a shot can land in the REPL its follow-up uses.
-  const ASKID_KINDS = new Set(["api", "copilot-cli"]);
+  const ASKID_KINDS = new Set(["api", "copilot-cli", "agy-cli"]);
   async function shoot(backend, script, params, timeoutSeconds) {
     const last = readLast();
     const held = last[SHOTS_KEY] ?? null;

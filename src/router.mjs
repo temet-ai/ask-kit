@@ -22,6 +22,7 @@ import path from "node:path";
 import { CONFIG_FILE, ROOT, STATE_ROOT, VERSION, callerSession, loadConfig, resolveKey, saveConfig, slug } from "./config.mjs";
 import { indexDomain, loadDomain } from "./domains.mjs";
 import { API_PRESETS } from "./providers.mjs";
+import { AGY_HOME, agyEnv, agySettings, agyWorkspace } from "./agy.mjs";
 import { parseDo } from "./shots.mjs";
 import { NO_DATA_META, capabilityLines, providersOf, ranked, scopeOf, tiesOf, winnersOf } from "./capabilities.mjs";
 import { ACTION_META, asksForChange, markReaskOf, matchAction, statusOf } from "./actions.mjs";
@@ -165,7 +166,7 @@ export function taskBoard({ afterMs, onTask = () => {}, onEnd = () => {} }) {
 // A backend that refused the ask for its key or account: out of credit, past a key's limit, a bad
 // key, rate limited. `text` is a domain's failed reply, `ask failed (<backend>): <preset> <status>: <body>`
 // (src/ask.mjs). Returns { backend, reason } with the provider's own message, links left out, or null.
-const REFUSED = /\b(usage limit|credit|quota|limit exceeded|rate.?limit|invalid api key|unauthori[sz]ed)\b/i;
+const REFUSED = /\b(usage limit|credit|quota|limit exceeded|rate.?limit|resource.?exhausted|invalid api key|unauthori[sz]ed)\b/i;
 export function refusalOf(text, list = {}) {
   const m = /^ask failed \(([^)]+)\): ([\s\S]*)$/.exec(String(text ?? "").trim());
   if (!m || !list[m[1]]) return null;
@@ -351,7 +352,7 @@ export async function makeRouter(config) {
   // routes; `router: false` routes by keywords only.
   const routerBe = config.router === false ? null : (config.backends?.list?.[config.router?.backend ?? config.backends?.default] ?? null);
   // An agent CLI starts before it answers: about 4 s for claude on Haiku, 7.6 s for codex (2026-11-23).
-  const timeoutMs = config.router?.timeoutMs ?? ({ "claude-cli": 15_000, "codex-cli": 20_000, "copilot-cli": 20_000 }[routerBe?.kind] ?? 8000);
+  const timeoutMs = config.router?.timeoutMs ?? ({ "claude-cli": 15_000, "codex-cli": 20_000, "copilot-cli": 20_000, "agy-cli": 20_000 }[routerBe?.kind] ?? 8000);
   // What does not change comes first (the rules, the domains, capabilities, hints), so a provider
   // can cache the prefix across projects; the working directory and the question's own hint last.
   const systemPrompt = (q) => {
@@ -395,12 +396,26 @@ export async function makeRouter(config) {
       args: (q) => ["-p", `${systemPrompt(q)}\n\nThe question:\n${q.slice(0, 2000)}`, "--no-custom-instructions", "--disable-builtin-mcps", "--no-ask-user", "--deny-tool", "shell", "--deny-tool", "write", "--output-format", "json", "-s", ...(model ? ["--model", model] : [])],
       word: (out) => jsonLinesOf(out).filter((e) => e.type === "assistant.message" && e.data?.content).map((e) => e.data.content).pop() ?? "",
     },
+    // agy with a HOME of ask-kit's own (none of the person's agy setup) and an agent with no tools.
+    "agy-cli": {
+      bin: "agy",
+      cwd: () => agyWorkspace(path.join(AGY_HOME, "router"), { name: "route", description: "ask-kit router: names one investigator.", prompt: "Reply with one word: the investigator that should answer the question." }),
+      env: agyEnv,
+      args: (q, cwd) => ["-p", `${systemPrompt(q)}\n\nThe question:\n${q.slice(0, 2000)}`, "--agent", "route", "--settings", agySettings(cwd), "--disable-slash-commands", "--output-format", "json", ...(model ? ["--model", model] : [])],
+      word: (out) => {
+        const j = JSON.parse(out);
+        if (j.status !== "SUCCESS") throw new Error(String(j.error || j.status).slice(0, 160));
+        return String(j.response ?? "");
+      },
+    },
   };
   async function byCli(q) {
     const cli = CLI[routerBe.kind];
-    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ASK_KIT_SESSION|ASK_KIT_CALLER|ASK_KIT_INHERIT|CLAUDE_CODE_SESSION_ID|CLAUDECODE|CODEX_THREAD_ID)$/.test(k)));
+    const base = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ASK_KIT_SESSION|ASK_KIT_CALLER|ASK_KIT_INHERIT|CLAUDE_CODE_SESSION_ID|CLAUDECODE|CODEX_THREAD_ID)$/.test(k)));
+    const env = cli.env ? cli.env(base) : base;
+    const cwd = cli.cwd ? cli.cwd() : os.tmpdir();
     const out = await new Promise((resolve, reject) =>
-      execFile(routerBe.bin ?? cli.bin, cli.args(q), { cwd: os.tmpdir(), timeout: timeoutMs, killSignal: "SIGKILL", maxBuffer: 4 << 20, env }, (e, stdout) => {
+      execFile(routerBe.bin ?? cli.bin, cli.args(q, cwd), { cwd, timeout: timeoutMs, killSignal: "SIGKILL", maxBuffer: 4 << 20, env }, (e, stdout) => {
         if (e?.killed) reject(Object.assign(new Error(`router model: no reply in ${timeoutMs} ms`), { timeout: true }));
         else if (e) reject(new Error(`router model: ${cli.bin} exited ${e.code}`));
         else resolve(stdout);

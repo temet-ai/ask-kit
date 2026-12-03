@@ -9,10 +9,11 @@ CLI investigators are kept to the REPL.
 
 | File | What is in it |
 |---|---|
-| [src/providers.mjs](https://github.com/temet-ai/ask-kit/blob/main/src/providers.mjs) | `API_PRESETS` (chat APIs: base URL, key variable, suggested models), `AGENT_CLIS` (claude, codex, copilot), `AGENTS` (agents whose transcripts and MCP settings ask-kit knows). |
+| [src/providers.mjs](https://github.com/temet-ai/ask-kit/blob/main/src/providers.mjs) | `API_PRESETS` (chat APIs: base URL, key variable, suggested models), `AGENT_CLIS` (claude, codex, copilot, agy), `AGENTS` (agents whose transcripts and MCP settings ask-kit knows). |
 | [src/config.mjs](https://github.com/temet-ai/ask-kit/blob/main/src/config.mjs) | `CONFIG_DIR`, `STATE_ROOT`, `CONFIG_FILE`, `KEYS_FILE`, `loadConfig`, `saveConfig`, `storeKey`, `resolveKey`, `readEnvFile`, `callerSession`, `slug`. |
 | [src/ollama.mjs](https://github.com/temet-ai/ask-kit/blob/main/src/ollama.mjs) | `ollamaChat` (OpenAI request in, OpenAI reply out, over Ollama's `/api/chat`), `OLLAMA_DEFAULT_CTX`, `ollamaContextLength`. |
-| [src/ask.mjs](https://github.com/temet-ai/ask-kit/blob/main/src/ask.mjs) | `registerAsk`: `DEFAULT`, `endpoint`, `askApi`, `claudeArgs`, `CLAUDE_DENY`, `codexArgs`, `askCopilot`'s flags. |
+| [src/ask.mjs](https://github.com/temet-ai/ask-kit/blob/main/src/ask.mjs) | `registerAsk`: `DEFAULT`, `endpoint`, `askApi`, `claudeArgs`, `CLAUDE_DENY`, `codexArgs`, `askCopilot`'s and `askAgy`'s flags. |
+| [src/agy.mjs](https://github.com/temet-ai/ask-kit/blob/main/src/agy.mjs) | `AGY_HOME`, `agyEnv`, `agySettings`, `agyWorkspace`, `pruneAgy`: agy's own HOME, its session settings, its workspace and the day-old cleanup. |
 | [src/platform.mjs](https://github.com/temet-ai/ask-kit/blob/main/src/platform.mjs) | `which`, `spawnCli`, `runCli`: starting CLIs, including Windows `.cmd` shims. |
 | [src/setup/apply.mjs](https://github.com/temet-ai/ask-kit/blob/main/src/setup/apply.mjs) | `backendFor`, `backendName`, `plan`: how setup turns an answer into a config entry. |
 | [src/setup/questions.mjs](https://github.com/temet-ai/ask-kit/blob/main/src/setup/questions.mjs) | `investigatorChoices`: which presets and models setup offers. |
@@ -54,9 +55,10 @@ Every entry has `kind`. The other fields, as `src/ask.mjs` reads them:
 
 | Field | Kinds | Effect |
 |---|---|---|
-| `kind` | all | `api`, `claude-cli`, `codex-cli` or `copilot-cli`; picks the function in `KINDS`. |
-| `model` | all | Sent as `model` (api), `--model` (claude), `-m` (codex), `--model` (copilot). Empty means the CLI's own default. |
-| `bin` | CLIs | Program to run instead of `claude`, `codex` or `copilot`. |
+| `kind` | all | `api`, `claude-cli`, `codex-cli`, `copilot-cli` or `agy-cli`; picks the function in `KINDS`. |
+| `model` | all | Sent as `model` (api), `--model` (claude), `-m` (codex), `--model` (copilot, agy). Empty means the CLI's own default. |
+| `bin` | CLIs | Program to run instead of `claude`, `codex`, `copilot` or `agy`. |
+| `effort` | agy | Passed as `--effort` (`low` to `max`). Gemini 4 models carry it in their id (`gemini-4-hydrogen-low`), so it is rarely needed. |
 | `preset` | api | A key of `API_PRESETS`. |
 | `baseUrl` | api | Overrides the preset's base URL. `custom` has none, so it must be set. |
 | `key` | api | A key reference; see below. |
@@ -110,7 +112,7 @@ different `backend` on a follow-up has nothing to continue
 (`nothing to continue: no earlier <backend> question in this session`).
 
 The router's own model is separate: `config.router.backend` names an `api`, `claude-cli`,
-`codex-cli` or `copilot-cli` backend, and `config.router.model` can override its model. With no
+`codex-cli`, `copilot-cli` or `agy-cli` backend, and `config.router.model` can override its model. With no
 `router.backend`, the default backend routes; `router: false` routes by keyword rules only.
 `plan()` writes what the person answered to the `router` setup question, the investigator's
 backend by default. See [`router`](../reference/config.md#router).
@@ -177,7 +179,26 @@ A CLI investigator must work through the REPL and nothing else. Each kind does t
 - `--allow-all-tools` with `--deny-tool shell` and `--deny-tool write`.
 - `-s` and `--output-format json`; each question starts a new session unless it is a follow-up.
 
-All three run through `runCli` in `platform.mjs`, which starts the program with no stdin, collects
+**agy-cli** (`askAgy`, with `src/agy.mjs`):
+
+- agy reads its settings, rules, skills, hooks and MCP servers from `~/.gemini`, and has no flag to
+  skip them. Run from there, each step carried about 15k tokens of them and started every MCP
+  server the person had configured (measured 2026-12-03). So agy runs with `HOME` set to
+  `<STATE_ROOT>/agy-home`; its sign-in is kept outside `~/.gemini` and still works. The REPL server
+  gets the real `HOME` back through its `env`.
+- Each ask runs in a workspace of its own, `<state>/warm/agy/<ask id>/`:
+  `.agents/agents/ask-kit.md` is an agent with no built-in tools whose prompt is the instructions,
+  and `.agents/mcp_config.json` starts the REPL with its tools listed up front (`eager`). The
+  workspace is removed when the run ends and written again for a follow-up.
+- `--agent ask-kit`, `--settings` (`toolPermission: "always-proceed"`, `mcp(repl/*)` allowed;
+  `command`, `unsandboxed`, file and URL tools denied), `--disable-slash-commands` and
+  `--output-format stream-json`. A follow-up passes `--conversation <id>`.
+- The `result` event's usage totals the whole conversation, so the ask's usage is the sum of this
+  run's `step_update` events. `input_tokens` leave out the cached part.
+- What agy keeps under its HOME (conversations, `brain/`, logs) is removed after a day, checked at
+  most once an hour.
+
+All four run through `runCli` in `platform.mjs`, which starts the program with no stdin, collects
 stdout and stderr, sends `SIGTERM` on timeout or abort, and never rejects (it returns `code`, `out`
 and `err`). `childEnv` removes the session variables (`ASK_KIT_SESSION`, `CLAUDE_CODE_SESSION_ID`,
 `CODEX_THREAD_ID` and others) from the CLI's environment so the investigator's REPL cannot write
@@ -195,7 +216,8 @@ into the asking agent's own state.
 - Add a new kind of backend (another agent CLI, a different protocol): a function in `ask.mjs`
   and an entry in `KINDS` and `AGENT_CLIS`, plus detection and setup choices.
   [Add a backend](../guides/add-a-backend.md) goes through it.
-- Change what a CLI may do: `CLAUDE_DENY`, `codexArgs` and the flags in `askCopilot`. Run a real
+- Change what a CLI may do: `CLAUDE_DENY`, `codexArgs`, the flags in `askCopilot` and `askAgy`, and
+  `agySettings`. Run a real
   ask on that CLI afterwards; the flags change between CLI releases and no test covers them.
 - Keys: `resolveKey`, `storeKey` and `readEnvFile`. Keep the rule that config never holds a key
   (`test/bundle.mjs` asserts it).

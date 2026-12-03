@@ -15,7 +15,7 @@
 - Picking the domain, when the caller did not name one and no pattern did, is one more short call
   to the router's backend (`router.backend`, else the investigator's), with the question, the
   working directory and what each enabled domain answers. On an agent CLI (`claude`, `codex`,
-  `copilot`) that call goes to the CLI's provider like any other prompt you send it.
+  `copilot`, `agy`) that call goes to the CLI's provider like any other prompt you send it.
 - When you set `escalate` or `hedge` in the config, a slow ask also goes to that second backend:
   the question, and for `escalate` the code of the cells already run with the start of each
   result. A backend's `body` fields go with each of its requests.
@@ -37,6 +37,8 @@ that CLI's service under its own terms, and the sessions appear in its history.
   the model's reasoning on an API backend), and for
   an agent that takes tasks `warm/threads/` holds one per ask for a day; `router/threads-<caller>.json`
   lists the asks that became tasks, each with the first 80 characters of its question.
+  With an `agy-cli` backend, `agy-home/` holds agy's own copy of each conversation (its HOME, so
+  none of your `~/.gemini` is read), removed after a day.
   `<session>.quotes.json` beside each REPL snapshot holds the rows the investigator kept with
   `quote` for its answer to quote word for word.
   An ask's row also holds how many of the answer's citations resolved and up to ten that did not

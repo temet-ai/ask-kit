@@ -78,20 +78,28 @@ assert.deepEqual(word.requests[0].reasoning, { enabled: false });
 assert.equal(word.requests[0].max_tokens, 200, "body does not override the call's own fields");
 await word.close();
 
-// An agent CLI routes for a machine with no API key: claude, codex and copilot, each a fake bin
+// An agent CLI routes for a machine with no API key: claude, codex, copilot and agy, each a fake bin
 // that keeps its arguments and prints what the real one prints. No router set: the default routes.
 for (const [kind, print] of [
   ["claude-cli", `JSON.stringify({ type: "result", is_error: false, result: "guild" })`],
   ["codex-cli", `[{ type: "thread.started", thread_id: "t" }, { type: "item.completed", item: { type: "agent_message", text: "guild" } }].map((e) => JSON.stringify(e)).join("\\n")`],
   ["copilot-cli", `JSON.stringify({ type: "assistant.message", data: { content: "Guild." } })`],
+  ["agy-cli", `JSON.stringify({ conversation_id: "c", status: "SUCCESS", response: "guild" })`],
 ]) {
   const bin = path.join(tmp, `fake-${kind}`);
   const argsFile = `${bin}.args`;
-  fs.writeFileSync(bin, `#!${process.execPath}\nrequire("fs").writeFileSync(${JSON.stringify(argsFile)}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), session: process.env.ASK_KIT_SESSION ?? null }));\nconsole.log(${print});\n`, { mode: 0o755 });
+  fs.writeFileSync(bin, `#!${process.execPath}\nrequire("fs").writeFileSync(${JSON.stringify(argsFile)}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), home: process.env.HOME, session: process.env.ASK_KIT_SESSION ?? null }));\nconsole.log(${print});\n`, { mode: 0o755 });
   const cli = await makeRouter({ ...cfg, router: undefined, backends: { default: "sub", list: { sub: { kind, model: "small", bin } } } });
   assert.equal(await cli.byModel("who keeps the guild ledger?"), "guild", kind);
   const seen = JSON.parse(fs.readFileSync(argsFile, "utf8"));
-  assert.equal(fs.realpathSync(seen.cwd), fs.realpathSync(os.tmpdir()), `${kind} runs from the temp folder`);
+  // agy runs with a HOME of ask-kit's own, in a workspace whose agent has no tools (src/agy.mjs).
+  const agyHome = path.join(state, "agy-home");
+  if (kind === "agy-cli") {
+    assert.equal(fs.realpathSync(seen.cwd), fs.realpathSync(path.join(agyHome, "router")), "agy runs in its router workspace");
+    assert.equal(seen.home, agyHome, "agy gets ask-kit's HOME, not the person's");
+    assert.match(fs.readFileSync(path.join(agyHome, "router", ".agents", "agents", "route.md"), "utf8"), /\ntools: \[\]\n/);
+    assert.equal(seen.args[seen.args.indexOf("--agent") + 1], "route");
+  } else assert.equal(fs.realpathSync(seen.cwd), fs.realpathSync(os.tmpdir()), `${kind} runs from the temp folder`);
   assert.equal(seen.session, null, `${kind} does not get the caller's session`);
   assert.ok(seen.args.includes("small"), `${kind} gets the model`);
   assert.ok(seen.args.some((a) => a.includes("Reply with one word")), `${kind} gets the routing prompt`);

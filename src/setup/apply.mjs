@@ -14,6 +14,8 @@ export function backendName(id) {
   if (kind === "claude-cli") return `claude-${model || "default"}`;
   if (kind === "codex-cli") return model ? `codex-${model}` : "codex";
   if (kind === "copilot-cli") return model ? `copilot-${model}` : "copilot";
+  // "gemini-4-hydrogen-low" -> "agy-hydrogen-low"
+  if (kind === "agy-cli") return model ? `agy-${model.replace(/^gemini-\d+-/, "")}` : "agy";
   return model.split("/").pop().replace(/[^A-Za-z0-9._-]+/g, "-").toLowerCase() || kind;
 }
 
