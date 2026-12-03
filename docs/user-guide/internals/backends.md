@@ -184,7 +184,10 @@ A CLI investigator must work through the REPL and nothing else. Each kind does t
 - agy reads its settings, rules, skills, hooks and MCP servers from `~/.gemini`, and has no flag to
   skip them. Run from there, each step carried about 15k tokens of them and started every MCP
   server the person had configured (measured 2026-12-03). So agy runs with `HOME` set to
-  `<STATE_ROOT>/agy-home`; its sign-in is kept outside `~/.gemini` and still works. The REPL server
+  `<STATE_ROOT>/agy-home`. The sign-in still works: `XDG_CONFIG_HOME` and `XDG_DATA_HOME` stay at
+  the real home when unset (Linux keeps it under `~/.config/antigravity`, and a mise shim needs
+  both), agy-home links `.gemini/antigravity-cli/antigravity-oauth-token` (where there is no
+  keyring, as over SSH), and on macOS it links `Library` (the login keychain). The REPL server
   gets the real `HOME` back through its `env`.
 - Each ask runs in a workspace of its own, `<state>/warm/agy/<ask id>/`:
   `.agents/agents/ask-kit.md` is an agent with no built-in tools whose prompt is the instructions,

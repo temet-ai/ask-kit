@@ -19,6 +19,11 @@ const state = path.join(tmp, "state");
 const agyHome = path.join(state, "agy-home");
 fs.cpSync(path.join(ROOT, "test", "fixtures", "shot-kit"), path.join(config, "kits", "watch"), { recursive: true });
 
+// The person's sign-in file, as agy keeps it where there is no keyring: ask-kit's agy folder links to it.
+const realHome = path.join(tmp, "home");
+fs.mkdirSync(path.join(realHome, ".gemini", "antigravity-cli"), { recursive: true });
+fs.writeFileSync(path.join(realHome, ".gemini", "antigravity-cli", "antigravity-oauth-token"), "token");
+
 // A conversation agy kept two days ago goes; one from today stays.
 const convs = path.join(agyHome, ".gemini", "antigravity-cli", "conversations");
 fs.mkdirSync(convs, { recursive: true });
@@ -40,7 +45,7 @@ const { StdioClientTransport } = await import(${JSON.stringify(import.meta.resol
 const a = process.argv.slice(2);
 const opt = (f) => (a.includes(f) ? a[a.indexOf(f) + 1] : null);
 const mcp = JSON.parse(fs.readFileSync(".agents/mcp_config.json", "utf8")).mcpServers.repl;
-const record = { args: a, cwd: process.cwd(), home: process.env.HOME, agent: fs.readFileSync(".agents/agents/" + opt("--agent") + ".md", "utf8"), mcp, conversation: opt("--conversation") };
+const record = { args: a, cwd: process.cwd(), home: process.env.HOME, xdgConfig: process.env.XDG_CONFIG_HOME, xdgData: process.env.XDG_DATA_HOME, agent: fs.readFileSync(".agents/agents/" + opt("--agent") + ".md", "utf8"), mcp, conversation: opt("--conversation") };
 fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify(record) + "\\n");
 const step = (i, type, extra) => console.log(JSON.stringify({ event: "step_update", step_update: { step_index: i, step_type: type, state: "DONE", ...extra } }));
 const usage = (input, cache, output) => ({ usage: { input_tokens: input, cache_read_tokens: cache, output_tokens: output, thinking_tokens: 5 } });
@@ -73,7 +78,9 @@ fs.writeFileSync(
   JSON.stringify({ version: 1, sources: [], backends: { default: "hydrogen", list: { hydrogen: { kind: "agy-cli", bin: fakeAgy, model: "gemini-4-hydrogen-low" } } }, domains: { watch: {} } }),
 );
 
-const env = { ...process.env, ASK_KIT_CONFIG: config, ASK_KIT_STATE: state, ASK_KIT_DOMAIN: "watch", ASK_KIT_SESSION: "agy-test" };
+// As on a machine that leaves the XDG folders unset (infra, deus).
+const { XDG_CONFIG_HOME, XDG_DATA_HOME, ...bare } = process.env;
+const env = { ...bare, HOME: realHome, ASK_KIT_CONFIG: config, ASK_KIT_STATE: state, ASK_KIT_DOMAIN: "watch", ASK_KIT_SESSION: "agy-test" };
 const textOf = (r) => r.content.map((c) => c.text).join("\n");
 const client = new Client({ name: "test", version: "0" });
 await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(ROOT, "src", "server.mjs")], env, stderr: "inherit" }));
@@ -84,7 +91,11 @@ assert.equal(textOf(first), "On duty:\n- Sam Vimes signed the duty book");
 
 const [run1] = fs.readFileSync(calls, "utf8").trim().split("\n").map((l) => JSON.parse(l));
 assert.equal(run1.home, agyHome, "agy runs with ask-kit's own HOME, so none of the person's agy setup loads");
-assert.equal(run1.mcp.env.HOME, process.env.HOME, "the REPL gets the real HOME back");
+assert.equal(run1.mcp.env.HOME, realHome, "the REPL gets the real HOME back");
+assert.equal(run1.xdgConfig, path.join(realHome, ".config"), "agy's sign-in and mise's config stay at the real home");
+assert.equal(run1.xdgData, path.join(realHome, ".local", "share"), "and mise's installs");
+const token = path.join(agyHome, ".gemini", "antigravity-cli", "antigravity-oauth-token");
+assert.equal(fs.readlinkSync(token), path.join(realHome, ".gemini", "antigravity-cli", "antigravity-oauth-token"), "agy's sign-in file is linked to the person's");
 assert.match(run1.mcp.env.ASK_KIT_SESSION, /^ask-[0-9a-f-]{36}$/, "the REPL is named after the ask");
 assert.deepEqual(run1.mcp.tools.repl, { eager: true }, "the REPL's tools are listed up front");
 assert.equal(path.dirname(run1.cwd), path.join(state, "watch", "warm", "agy"), "each ask has a workspace of its own");

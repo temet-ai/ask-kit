@@ -38,7 +38,8 @@ that CLI's service under its own terms, and the sessions appear in its history.
   an agent that takes tasks `warm/threads/` holds one per ask for a day; `router/threads-<caller>.json`
   lists the asks that became tasks, each with the first 80 characters of its question.
   With an `agy-cli` backend, `agy-home/` holds agy's own copy of each conversation (its HOME, so
-  none of your `~/.gemini` is read), removed after a day.
+  none of your `~/.gemini` is read), removed after a day. It links to your agy sign-in: the token
+  file under `~/.gemini` where there is no keyring, and `~/Library` on macOS for the keychain.
   `<session>.quotes.json` beside each REPL snapshot holds the rows the investigator kept with
   `quote` for its answer to quote word for word.
   An ask's row also holds how many of the answer's citations resolved and up to ten that did not
