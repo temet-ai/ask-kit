@@ -196,7 +196,7 @@ and `--ref` pins a version. The manifest also names every call that changes some
 
 | Part | State |
 |---|---|
-| Manifest, `folder`, `cli`, `module`, `mcp` sources, `kit new --from folder\|cli`, `link`, `list`, `test`, `install`, `enable`, `disable`, `patterns` routing, `requires`, `platforms` | Built (see the user guide) |
+| Manifest, `folder`, `cli`, `module`, `mcp` sources, `kit new --from folder\|cli`, `link`, `list`, `test`, `install`, `enable`, `disable`, `patterns` routing, `requires`, `platforms`, `fits` | Built (see the user guide) |
 | Shots, early answers, skills, roles, `uses`, `ask.kit` | Built, with offline tests: `test/shots.mjs`, `test/early.mjs`, `test/kits.mjs`, `test/kitcall.mjs` |
 | `[[actions]]` (named, titled scripts matched from the question, guarded and shadowed) | Built, with an offline test: `test/actions.mjs`. The user guide's [Actions](../user-guide/kits.md#actions) |
 | `roleFor` called by the `ask` tool | Not built |

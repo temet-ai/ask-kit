@@ -556,12 +556,18 @@ async function kitCommand() {
     case "list": {
       const c = loadConfig({ required: false }) ?? {};
       const rows = [];
+      const { fitsFolder, folderView, markersOf, markerText } = await import("../src/fits.mjs");
       for (const name of kits.listKits()) {
         const dir = kits.findKit(name);
         try {
           const m = kits.readManifest(dir);
           const why = (await kits.kitDomain(dir, { config: c })).unavailable;
-          rows.push({ name, version: m.version ?? "", enabled: c.domains?.[name]?.enabled !== false && !!c.domains?.[name], unavailable: why, sources: m.sources.map((s) => `${s.kind}:${s.name}`).join(" "), says: why ? `(not here: ${why})` : m.says, dir });
+          // Where `ask` describes it: everywhere (null), or in folders holding one of its markers; this folder is checked.
+          const markers = markersOf(c.domains?.[name]?.fits, m.fits);
+          const fitsHere = !markers || !!fitsFolder(markers, folderView(), kits.kitIndex(dir, { config: c }).fill);
+          const fits = markers && { markers: markers.map(markerText), here: fitsHere };
+          const says = why ? `(not here: ${why})` : fitsHere ? m.says : `(named only in this folder; described where it finds ${fits.markers.join(", ") || "nothing: fits = false in the config"}) ${m.says}`;
+          rows.push({ name, version: m.version ?? "", enabled: c.domains?.[name]?.enabled !== false && !!c.domains?.[name], unavailable: why, ...(fits ? { fits } : {}), sources: m.sources.map((s) => `${s.kind}:${s.name}`).join(" "), says, dir });
         } catch (e) {
           rows.push({ name, error: e.message.split("\n")[0], dir });
         }

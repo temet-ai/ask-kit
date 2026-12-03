@@ -147,6 +147,7 @@ A name with no folder fails the router when it starts (`no domain "<name>"`).
 | `enabled` | boolean | on | `false` takes the domain out of the router and out of the tool's `about` list. |
 | `backend` | string | none | A backend name from `backends.list` that answers this domain's asks. Beats `backends.default`. A name that is not in `list` is ignored. |
 | `priority` | number | the manifest's | Pins the priority of every capability the domain provides (`[[provides]]` in a kit, `provides` in a domain.mjs). The highest wins. Settles a tie that `ask-kit doctor` reports. |
+| `fits` | list, `true` or `false` | the manifest's | Where the `ask` tool describes the kit, replacing its manifest's `fits`: a list of markers, `true` for every folder, `false` for none (the kit is then only named in `about`). It is read when `ask-kit serve` starts. See [`fits`](../kits.md#where-a-kit-is-described). |
 | `actions` | object | none | Per action of the kit's `[[actions]]`: `true` turns on one that changes something, `false` turns any off. Read on every ask, so no restart is needed. `ask-kit kit actions <kit> --enable` and `--disable` write it. |
 | `escalate` | object or `false` | the top-level `escalate` | This domain's escalation; `false` turns it off for the domain. See [`escalate` and `hedge`](#escalate-and-hedge). |
 | `hedge` | object or `false` | the top-level `hedge` | This domain's hedge; `false` turns it off for the domain. |

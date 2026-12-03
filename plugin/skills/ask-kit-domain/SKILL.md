@@ -22,6 +22,7 @@ cite = "`path:line`"           # how answers cite evidence
 acts = ["notes.edit"]          # what it can change: shown at install, withheld unless the caller asks for a change (act)
 reads = ["zk list"]            # commands agents run by hand to read the same thing: the nudge counts them as lookups for this kit
 requires = ["rg"]              # programs on PATH; without them (or a `required` setting, or the folder) the kit is not offered
+fits = ["${NOTES_DIR}"]        # where `ask` describes it: a name, glob, folder, { file, has } or { remote }; elsewhere it is only named. Leave it out for a kit about the machine or an account
 
 [[settings]]                   # values it needs: env, then config domains.<kit>.settings, then detect, then default
 key = "NOTES_DIR"

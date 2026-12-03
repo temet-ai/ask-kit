@@ -26,6 +26,7 @@ import { AGY_HOME, agyEnv, agySettings, agyWorkspace } from "./agy.mjs";
 import { parseDo } from "./shots.mjs";
 import { NO_DATA_META, capabilityLines, providersOf, ranked, scopeOf, tiesOf, winnersOf } from "./capabilities.mjs";
 import { ACTION_META, asksForChange, markReaskOf, matchAction, statusOf } from "./actions.mjs";
+import { fitsFolder, folderView, markersOf } from "./fits.mjs";
 
 const SERVER = path.join(ROOT, "src", "server.mjs");
 
@@ -53,16 +54,17 @@ const SERVER_INFO = { name: "ask", title: "ask-kit", version: VERSION, websiteUr
 const DESCRIPTION_LIMIT = 4096;
 /**
  * The words of the `ask` tool: its description (how to call it and the names of what it answers
- * about) and the text of its `about` parameter (every domain's whole `says`, and which domain wins a
- * shared capability). A list of names or aliases that would take the description to the limit
- * moves whole to `about`; nothing is shortened.
+ * about) and the text of its `about` parameter (the whole `says` of every domain that fits the
+ * folder, the names of those that fit other folders, and which domain wins a shared capability).
+ * A list of names or aliases that would take the description to the limit moves whole to `about`;
+ * nothing is shortened.
  */
-export function describeAsk({ enabled, DOMAINS, aliasLine, capLines, tasks }) {
+export function describeAsk({ enabled, elsewhere = [], DOMAINS, aliasLine, capLines, tasks }) {
   const aliasText = aliasLine ? ` (it also takes ${aliasLine})` : "";
   const build = (names, alias) =>
     "Ask a question in plain words and get a short answer with its evidence. A cheap investigator does the digging outside your context, " +
     "so you pay for one call and the answer. It goes to one of: " +
-    (names ? enabled.join(", ") + " (the `about` parameter says what each answers)" : "the investigators the `about` parameter names and describes") +
+    (names ? enabled.join(", ") + ` (the \`about\` parameter says what each answers${elsewhere.length ? ", and names more for work in other folders" : ""})` : "the investigators the `about` parameter names and describes") +
     ". Pass `about` to choose yourself" +
     alias +
     ". For a follow-up, pass continue: true. " +
@@ -78,7 +80,8 @@ export function describeAsk({ enabled, DOMAINS, aliasLine, capLines, tasks }) {
     "Which investigator; left out, the router chooses." +
     (capLines.length ? ` Held by more than one, so the router picks by the agent a question names (first named otherwise): ${capLines.join("; ")}.` : "") +
     (aliasLine && !aliasInside ? ` It also takes ${aliasLine}.` : "") +
-    ` What each answers:\n${enabled.map((n) => `${n}: ${DOMAINS[n].says}`).join("\n")}`;
+    ` What each answers:\n${enabled.map((n) => `${n}: ${DOMAINS[n].says}`).join("\n")}` +
+    (elsewhere.length ? `\nThese answer about kinds of folder other than this one; pass one by name when the question is about it: ${elsewhere.join(", ")}.` : "");
   return { description, about };
 }
 // How this caller can show the person a form (MCP elicitation): on revision 2026-07-28 the tool
@@ -282,6 +285,15 @@ export async function makeRouter(config) {
   // The domain past-work questions fall back to: the session-history winner.
   const pastWork = caps["session-history"]?.top ?? (DOMAINS.sessions ? "sessions" : null);
   const capLines = capabilityLines(caps, enabled);
+  // Where each domain fits (src/fits.mjs): the tool describes those whose markers the caller's
+  // folder holds and names the rest. `domains.<name>.fits` in the config replaces the kit's own
+  // markers: true describes it everywhere, false only names it. Routing is the same for all of them.
+  const fitsOf = (n) => markersOf(config.domains?.[n]?.fits, DOMAINS[n].fits);
+  const view = enabled.some((n) => fitsOf(n)) ? folderView(process.cwd()) : null;
+  const fitBy = Object.fromEntries(enabled.map((n) => [n, fitsOf(n) ? fitsFolder(fitsOf(n), view, DOMAINS[n].fill) : true]));
+  const fitting = enabled.filter((n) => fitBy[n]);
+  const listed = fitting.length ? fitting : enabled;
+  const elsewhere = enabled.filter((n) => !listed.includes(n));
   // Where a question routed to `name` goes once capabilities are resolved for its scope (the
   // agents it names): the best provider of the first capability `name` provides that holds it.
   const resolve = (name, q) => {
@@ -460,7 +472,7 @@ export async function makeRouter(config) {
   // When the model fails: a timeout goes to session history (a slow router is no sign the question
   // is about anything else), any other failure to the keyword rules.
   const fallback = (q, e) => (e?.timeout && pastWork ? pastWork : byRules(q));
-  return { enabled, aliases, DOMAINS, byRules, byModel, byPattern, byAction, fallback, hints, systemPrompt, offered, pastWork, skipped, providers, caps, hidden, ties, capLines, resolve, nextAfter, loadMs, promptTokens };
+  return { enabled, listed, elsewhere, fitBy, aliases, DOMAINS, byRules, byModel, byPattern, byAction, fallback, hints, systemPrompt, offered, pastWork, skipped, providers, caps, hidden, ties, capLines, resolve, nextAfter, loadMs, promptTokens };
 }
 
 // Misroutes: the router's choice that the caller corrected, or (with capabilities) that answered
@@ -503,7 +515,7 @@ function serveNotSetUp() {
 export async function serveRouter() {
   const config = loadConfig({ required: false });
   if (!config) return serveNotSetUp();
-  const { enabled, aliases, DOMAINS, byModel, byPattern, byAction, fallback, pastWork, resolve, nextAfter, capLines } = await makeRouter(config);
+  const { enabled, listed, elsewhere, aliases, DOMAINS, byModel, byPattern, byAction, fallback, pastWork, resolve, nextAfter, capLines } = await makeRouter(config);
   const aliasLine = Object.entries(aliases).map(([a, d]) => `"${a}" for ${d}`).join(", ");
   const SESSION = callerSession();
   const children = new Map();
@@ -801,7 +813,8 @@ export async function serveRouter() {
   };
 
   // One server per connection, from the same factory for both protocol revisions; the state above is shared.
-  const told = describeAsk({ enabled, DOMAINS, aliasLine, capLines, tasks: Boolean(afterMs) });
+  // Described: the domains that fit the caller's folder; the others are named, and every one stays in `about`'s enum.
+  const told = describeAsk({ enabled: listed, elsewhere, DOMAINS, aliasLine, capLines, tasks: Boolean(afterMs) });
   const build = () => {
     const server = new McpServer(
       SERVER_INFO,

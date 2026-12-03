@@ -17,6 +17,7 @@ import { which } from "./platform.mjs";
 import { checkProvides } from "./capabilities.mjs";
 import { checkActions, compileActions } from "./actions.mjs";
 import { checkWarm } from "./warm.mjs";
+import { checkFits } from "./fits.mjs";
 
 export const MANIFEST = "ask-kit.toml";
 const NAME = /^[a-z][a-z0-9-]*$/;
@@ -84,6 +85,7 @@ export function readManifest(dir) {
   problems.push(...checkProvides(m.provides));
   problems.push(...checkActions(m.actions));
   problems.push(...checkWarm(m.warm));
+  problems.push(...checkFits(m.fits));
   for (const [i, r] of (m.roles ?? []).entries()) {
     if (!NAME.test(r.name ?? "")) problems.push(`roles[${i}].name: lowercase letters, digits and dashes, starting with a letter`);
     if (!r.when) problems.push(`roles[${i}].when: plain words saying when to use the role`);
@@ -725,6 +727,9 @@ export function kitIndex(dir, { config, stack = [] } = {}) {
     keywords: why ? [] : (m.keywords ?? []),
     patterns: why ? [] : (m.patterns ?? []).map((p) => new RegExp(p, "i")),
     routeHint: m.route_hint ?? null,
+    // `fits`: where the `ask` tool describes the kit (src/fits.mjs); ${KEY} in a folder marker is the kit's setting.
+    fits: m.fits ?? null,
+    fill: (s) => fill(s, settings),
     // `up`: a URL of the service behind the kit; the router asks it before sending the kit an ask.
     up: m.up && !why ? fill(String(m.up), settings) : null,
     provides: m.provides ?? [],

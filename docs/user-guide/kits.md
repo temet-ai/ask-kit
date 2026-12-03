@@ -124,6 +124,7 @@ programs in the folder, and the host's `find`, `outline` and `tree` scripts. The
 | `[[provides]]` `capability`, `covers`, `reach`, `priority` | What the kit answers that another kit or domain may answer too. `capability` names it (`session-history`), `covers` lists what of it the kit holds (agents: `claude-code`, `codex`, `copilot-cli`, `opencode`, `gemini-cli`; left out, all of it), `reach` says where from (`this-machine`, `all-machines`), and the highest `priority` wins. A question that names an agent goes to the best provider whose `covers` include it. A provider whose answer ends with the line `[no data]` hands the question to the next one, once. A kit that wins nothing is not offered. Two providers with overlapping `covers` at the same priority are an error in `doctor` and `kit install`; `domains.<kit>.priority` in the config settles it. The built-in `sessions` domain provides `session-history` for all five agents, `this-machine`, priority 10. |
 | `cite` | How answers cite evidence |
 | `requires`, `platforms` | Programs that must be on PATH, and the systems it runs on (`linux`, `macos`, `windows`). A kit whose programs, `required` settings or folders are missing is not offered on that machine; `kit list` says why. |
+| `fits` | The folders where the `ask` tool describes the kit: a list of markers, any one of which is enough. A name or glob (`"Cargo.toml"`, `"*.tf"`, `".storybook"`) is found in the folder the agent starts in, in the folders above it up to the repository root, or up to two levels below that root (hidden folders and generated ones such as `node_modules` and `target` are skipped). A relative path (`"kit/ask-kit.toml"`) is found in the folder or above it. A folder (`"~/.config"`, `"${ANIMATOR_DIR}"`) matches when the agent starts in it or below it. `{ file = "package.json", has = '"ink"\s*:' }` matches a file whose text matches the regular expression, and `{ remote = "gitlab" }` matches a git remote's URL. Elsewhere the kit is named in one line of `about`, without its `says`, and still answers when the caller passes its name; routing is the same in every folder. With no `fits` the kit is described everywhere. `domains.<kit>.fits` in the config replaces the list (`true`: everywhere, `false`: named only). See [Where a kit is described](#where-a-kit-is-described). |
 | `acts` | What the kit can change; shown at install, and withheld from an ask that did not ask for a change. Write each as `<source>.<function>` or as the command (`gh pr comment`) so the host can hold it back. See [Who can make a kit change something](#who-can-make-a-kit-change-something). |
 | `reads` | The commands an agent would run by hand to read what the kit answers about, each written as the program and its words: `reads = ["mike fleet status", "mike fleet list", "tmux list-panes"]`. A call is one when it runs the program with those words in a row after it (options may come first: `kubectl get` is also `kubectl -n watch get pods`). The Claude Code plugin's nudge and `ask-kit gaps` count such a call as a lookup that this kit answers; without the entry, a program the host has no rule for counts as an action and resets the nudge's count. The same command in any kit's `acts` stays an action, and a program that runs other programs (`node`, `bash`, `npm`) needs its words (`npm ls`). Declare only what reads: the hook never runs these commands. |
 | `[[actions]]` `name`, `title`, `script`, `match`, `params`, `expect`, `acts` | A question one of `match`'s regexes matches as a whole is answered by `script` with no model; named captures fill its params, `params` gives defaults, and output that does not match `expect` goes to the model instead. An action whose script is in `acts`, or that sets `acts = true`, is off until you turn it on. See [Actions](#actions). |
@@ -144,6 +145,38 @@ programs in the folder, and the host's `find`, `outline` and `tree` scripts. The
 
 `ask-kit kit link <dir>` uses a working folder in place: edits load on the next question.
 `ask-kit kit list` shows every kit; `kit enable` and `kit disable` switch one.
+
+## Where a kit is described
+
+The `ask` tool's `about` parameter holds each kit's `says`, and agents load it in every folder.
+With 51 kits that was 28,593 characters. A kit about one kind of project (Rust, Terraform, a
+Storybook, an Ink app, a phone app) lists `fits`, and the tool describes it only in folders that
+have one of those markers:
+
+```toml
+name = "storybook"
+fits = [".storybook", { file = "package.json", has = '"(storybook|@storybook/[a-z0-9-]+)"\s*:' }]
+```
+
+Elsewhere `about` names it in its last line, and the agent can still pass that name:
+
+```
+These answer about kinds of folder other than this one; pass one by name when the question is about it: ink, storybook, terraform.
+```
+
+What stays the same in every folder: every enabled kit is in the `about` enum, the router reads
+all of them when it chooses, a kit's `patterns` and `[[actions]]` still claim their questions, and
+`do` runs any kit's script. If no kit fits and every kit has `fits`, all of them are described.
+
+A kit about the machine, an account, the network or the person's own records (docker, aws,
+sessions, rclone) leaves `fits` out. A kit about one project's folder can name it:
+`fits = ["${ANIMATOR_DIR}"]` uses the kit's setting.
+
+`ask-kit kit list`, run in a folder, shows the kits that are only named there and the markers
+that would describe them. To change where a kit is described without editing it, set
+`domains.<kit>.fits` in the config: a list of markers, `true` for everywhere or `false` for
+named only. `ask-kit serve` checks the markers once when it starts, in the folder the agent
+started it in, so a change shows after the agent restarts.
 
 ## Warm up before the first question
 

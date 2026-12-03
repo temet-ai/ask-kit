@@ -43,8 +43,8 @@ server's instructions, and does not cut the input schema. So the words are place
 
 | Where | What it holds |
 |---|---|
-| The tool's description | How to call `ask`, and the names of the enabled domains and aliases. It stays under 4,096 characters: an alias list that would pass that moves whole to `about`, and so does the list of names. |
-| The `about` parameter's description | The whole `says` text of every enabled domain, one per line, and each capability that more than one of them provides, under the one that wins it. |
+| The tool's description | How to call `ask`, and the names of the domains described in this folder, and the aliases. It stays under 4,096 characters: an alias list that would pass that moves whole to `about`, and so does the list of names. |
+| The `about` parameter's description | The whole `says` text of every enabled domain that fits the folder `ask-kit serve` started in, one per line, and each capability that more than one of them provides, under the one that wins it. A last line names the enabled kits that fit other kinds of folder (a kit's `fits`; see [Where a kit is described](../kits.md#where-a-kit-is-described)). The `about` enum holds every enabled domain. |
 | The server's instructions | When to call `ask`. They are the same for every set of kits. |
 
 Each kit's `says` is listed once and never shortened.
