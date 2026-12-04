@@ -36,7 +36,7 @@ Source: [`src/config.mjs`](https://github.com/temet-ai/ask-kit/blob/main/src/con
 | `escalate` | object | none (off) | `{ "backend": "<name>", "after": <seconds> }`: an `api` ask with no answer at twice the kit's usual time goes to that stronger backend, in the same REPL. See [`escalate` and `hedge`](#escalate-and-hedge). |
 | `hedge` | object | none (off) | `{ "backend": "<name>", "after": <seconds> }`: a new ask with no answer at the kit's usual time also starts on that backend, and the first answer wins. See [`escalate` and `hedge`](#escalate-and-hedge). |
 | `machines` | array | none | Other machines whose asks and chains count in reviews: ssh host names, or `{ "host": "...", "command": "..." }` when ask-kit runs there as that command. `ask-kit improve` copies their evidence first. See [Other machines](../tuning.md#other-machines). |
-| `labeller` | object | `claude -p --model haiku` | `{ "command": [...] }`: the program `ask-kit improve --label` sends each batch of chains to. See [Questions](../tuning.md#questions). |
+| `labeller` | object | `claude -p --model haiku` with no tools, skills or settings files | `{ "command": [...] }`: the program `ask-kit improve --label` sends each batch of chains to. See [Questions](../tuning.md#questions). |
 | `setupAt` | string (ISO time) | time of setup | Written by `plan()`. Nothing reads it. |
 
 `loadConfig` throws `ask-kit is not set up yet` when the file is missing, and the server then
@@ -96,7 +96,7 @@ journal.
 | Key | Kinds | Type | Default | What it does |
 |---|---|---|---|---|
 | `bin` | `claude-cli`, `codex-cli`, `copilot-cli`, `agy-cli` | string | `claude`, `codex`, `copilot`, `agy` | The program to run. A path or a name on `PATH`. |
-| `isolate` | `codex-cli` | boolean | `true` | `false` stops ask-kit passing `--ignore-user-config --ignore-rules`, so the investigator also loads your Codex `config.toml` and rules. |
+| `isolate` | `claude-cli`, `codex-cli` | boolean | `true` | `false` keeps your own setup for the investigator. On `claude-cli`, Claude Code's system prompt with ask-kit's instructions appended, and your settings, hooks, plugins, skills and CLAUDE.md. On `codex-cli`, ask-kit stops passing `--ignore-user-config --ignore-rules`, so it also loads your Codex `config.toml` and rules. |
 
 `claude-cli` and `codex-cli` are warmed once and forked per question. `copilot-cli` and `agy-cli`
 start fresh each question. `agy-cli` runs agy with a HOME of ask-kit's own, so none of your agy
@@ -213,7 +213,8 @@ routes, so a machine whose only model is a subscription (Claude through
 
 An agent CLI is called once per routed question in print mode, from the temp folder, with no
 tools, no MCP servers and none of your own settings, hooks, plugins or instructions:
-`claude -p --tools "" --strict-mcp-config --setting-sources "" --no-session-persistence`,
+`claude -p --tools "" --setting-sources "" --disable-slash-commands --strict-mcp-config --no-session-persistence`
+(with the `env` block of `~/.claude/settings.json` passed as environment variables),
 `codex exec --ignore-user-config --ignore-rules --ephemeral -s read-only` at low reasoning effort,
 `copilot -p --no-custom-instructions --disable-builtin-mcps --deny-tool shell --deny-tool write`,
 or `agy -p --agent route` with ask-kit's own HOME, in a workspace whose agent has no tools

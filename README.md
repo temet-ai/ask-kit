@@ -138,7 +138,8 @@ It sends your question, and the excerpts the investigator reads, to the model yo
 that model's own reasoning on each later call of the ask (and, for
 a slow ask, to the second backend you set with `escalate` or `hedge`). A question that names no
 investigator also goes, with the working directory and what each investigator answers, to the
-router's model (the investigator's unless you chose another). Keys, tokens and passwords
+router's model (the investigator's unless you chose another). Through the `claude` CLI it sends
+ask-kit's own system prompt, without your CLAUDE.md, rules, skills, hooks or plugins. Keys, tokens and passwords
 in transcript excerpts are masked before the model sees them. There's no telemetry. Everything it keeps is under `~/.config/ask-kit/` and `~/.local/state/ask-kit/`,
 including each ask's conversation with its investigator, the model's reasoning included, and the rows it kept to quote in its answer (kept for follow-ups; one per ask for a day when the agent takes tasks; agy's own copy for a day on an `agy-cli` backend), the clipped prompts `ask-kit gaps` caches from your transcripts, a digest of each
 session `find-sessions` matched (title, first prompt, top words), the code map of each repository

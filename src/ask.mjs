@@ -31,6 +31,7 @@ import { NO_DATA_META } from "./capabilities.mjs";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { ACTION_META, SHADOW_EVERY, asksForChange, logRun, logShadow, matchAction, noteQuestion, openerFor, runCount, shapeProblem, statusOf } from "./actions.mjs";
 import { kitProfile } from "./report.mjs";
+import { CLAUDE_LEAN, claudeSettingsEnv } from "./claude-cli.mjs";
 import { insertQuotes, quotedIds, quotesPath, readQuotes, unknownIds } from "./quotes.mjs";
 
 // Set while a run goes on in the background (a shadow run or a hedge): `true`, or `{ last }` to
@@ -97,7 +98,17 @@ const SERVER = path.join(ROOT, "src", "server.mjs");
 // router in the result's _meta, which then asks the next provider once.
 const NO_DATA_RULE = "\nIf your sources hold nothing for this question (a session, agent, machine or time they do not cover, or a source that cannot be reached), say what you searched and end the answer with the line [no data].";
 export const NO_DATA = /\n?[ \t]*\[no data\][ \t.]*$/i;
-// Claude Code's own tools, left out so the investigator works through the REPL, where every call is journaled.
+// How an investigator with native tool calls works the REPL. The API loop's system prompt carries it
+// with QUOTE_HOW in between; the claude-cli investigator's carries it as is, and gets QUOTE_NOTE with
+// its first question.
+const REPL_HOW_START =
+  "\n\nYou work by calling the `repl` tool with JavaScript; it runs in a persistent REPL (top-level await, " +
+  "variables persist between calls) and the tool result is what it returned. Only a tool result is real: never write " +
+  "a result yourself. Searches that do not depend on each other (`repo.rg`, `repo.sg`, `history.grep`) run together in one call " +
+  "with `await Promise.all([...])`. Each result says how much time is left. ";
+const REPL_HOW_END = "When you have the answer, reply with the answer only and no tool call.\n\n";
+// Claude Code's own tools, left out so the investigator works through the REPL, where every call is
+// journaled. Only a claude-cli backend set to `isolate: false` needs the list; otherwise it gets none.
 const CLAUDE_DENY = ["Bash", "Read", "Grep", "Glob", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", "Agent", "Task", "Skill", "TodoWrite"];
 
 function sha(files, extra) {
@@ -142,7 +153,7 @@ export function registerAsk(server, ctx) {
   const WARM_CWD = path.join(WARM_DIR, "cwd");
   fs.mkdirSync(WARM_CWD, { recursive: true, mode: 0o700 });
   const INSTRUCTIONS = D.instructions;
-  const fingerprint = (b) => sha([INSTRUCTIONS, ...ctx.fingerprintFiles()], JSON.stringify(BACKENDS[b]));
+  const fingerprint = (b) => sha([INSTRUCTIONS, ...ctx.fingerprintFiles()], JSON.stringify(BACKENDS[b]) + (BACKENDS[b]?.kind === "claude-cli" ? JSON.stringify(claudeArgs(BACKENDS[b], "")) + REPL_HOW_START + REPL_HOW_END : ""));
 
   // Child processes never get this session's id, which would make them write into its REPL state.
   const childEnv = (extra = {}) => {
@@ -266,16 +277,24 @@ export function registerAsk(server, ctx) {
     fs.writeFileSync(file, JSON.stringify({ mcpServers: { repl: { type: "stdio", command: process.execPath, args: [SERVER], env: replEnv(inherit, ownId) } } }), { mode: 0o600 });
     return file;
   }
+  // The investigator's system prompt is the domain's instructions and how to work the REPL, as the API
+  // loop's is, in place of Claude Code's own. `isolate: false` on the backend keeps the person's Claude
+  // Code setup instead (its system prompt, settings, hooks, plugins, skills and CLAUDE.md).
+  const claudeSystemFile = () => {
+    const file = path.join(WARM_DIR, `claude-system-${domainName.replace(/[^\w.-]/g, "_")}.md`);
+    const text = fs.readFileSync(INSTRUCTIONS, "utf8") + REPL_HOW_START + REPL_HOW_END;
+    if ((() => { try { return fs.readFileSync(file, "utf8"); } catch { return null; } })() !== text) fs.writeFileSync(file, text, { mode: 0o600 });
+    return file;
+  };
   const claudeArgs = (be, mcpFile) => [
     "--output-format", "json",
     ...(be.model ? ["--model", be.model] : []),
     "--strict-mcp-config", "--mcp-config", mcpFile,
-    "--append-system-prompt-file", INSTRUCTIONS,
     "--permission-mode", "bypassPermissions",
-    "--disallowedTools", ...CLAUDE_DENY,
+    ...(be.isolate === false ? ["--append-system-prompt-file", INSTRUCTIONS, "--disallowedTools", ...CLAUDE_DENY] : ["--system-prompt-file", claudeSystemFile(), ...CLAUDE_LEAN]),
   ];
   async function claudeCall(be, args, timeoutMs, signal) {
-    const r = await run(be.bin ?? "claude", args, { cwd: WARM_CWD, env: childEnv(), timeoutMs, signal });
+    const r = await run(be.bin ?? "claude", args, { cwd: WARM_CWD, env: childEnv(be.isolate === false ? {} : claudeSettingsEnv()), timeoutMs, signal });
     try {
       return JSON.parse(r.out);
     } catch {
@@ -581,12 +600,7 @@ export function registerAsk(server, ctx) {
       messages = [...prev.messages, { role: "user", content: question + rulesFor() }];
     } else {
       const how = native
-        ? "\n\nYou work by calling the `repl` tool with JavaScript; it runs in a persistent REPL (top-level await, " +
-          "variables persist between calls) and the tool result is what it returned. Only a tool result is real: never write " +
-          "a result yourself. Searches that do not depend on each other (`repo.rg`, `repo.sg`, `history.grep`) run together in one call " +
-          "with `await Promise.all([...])`. Each result says how much time is left. " +
-          QUOTE_HOW +
-          "When you have the answer, reply with the answer only and no tool call.\n\n"
+        ? REPL_HOW_START + QUOTE_HOW + REPL_HOW_END
         : "\n\nYou work by writing JavaScript cells. Put one cell in one ```js fenced block and stop: it runs in a persistent " +
           "REPL (top-level await, variables persist between cells) and the result comes back in the next message. Only that " +
           "message is real: never write a result yourself. Searches that do not depend on each other (`repo.rg`, `repo.sg`, " +

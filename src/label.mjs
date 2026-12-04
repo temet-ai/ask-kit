@@ -6,13 +6,16 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import { loadConfig } from "./config.mjs";
+import { CLAUDE_LEAN, claudeSettingsEnv } from "./claude-cli.mjs";
 import { CAUSES, appendLabels, handChains, openQuestions, shownOrder } from "./improve.mjs";
 import { findKit, readManifest } from "./kits.mjs";
 import { answersAfter } from "./mine.mjs";
 import { joinLocal, outcomesOf } from "./join.mjs";
 
 export const BATCH = 20;
-const COMMAND = ["claude", "-p", "--model", "haiku", "--tools", "", "--output-format", "text"];
+// The default labeller: Haiku through the claude CLI with the lean flags (src/claude-cli.mjs), so a batch
+// carries the prompt and not the person's Claude Code setup.
+const COMMAND = ["claude", "-p", "--model", "haiku", "--output-format", "text", "--system-prompt", "You do what the message asks and reply only with what it asks for.", ...CLAUDE_LEAN, "--strict-mcp-config", "--no-session-persistence"];
 
 const clip = (s, n) => (s == null ? undefined : String(s).replace(/\s+/g, " ").trim().slice(0, n) || undefined);
 
@@ -62,7 +65,7 @@ export function readLabels(text, chains, kits = {}) {
 const ask = (command, text, ms = 240_000) =>
   new Promise((ok, no) => {
     // Not in a project: the labeller reads no one's instructions and its own session is no one's work.
-    const p = spawn(command[0], command.slice(1), { cwd: os.tmpdir(), stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, ASK_KIT_SESSION: "bench-label" } });
+    const p = spawn(command[0], command.slice(1), { cwd: os.tmpdir(), stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, ...(command === COMMAND ? claudeSettingsEnv() : {}), ASK_KIT_SESSION: "bench-label" } });
     let out = "", err = "";
     const t = setTimeout(() => p.kill("SIGKILL"), ms);
     p.stdout.on("data", (d) => (out += d));

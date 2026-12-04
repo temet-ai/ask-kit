@@ -26,6 +26,7 @@ import { AGY_HOME, agyEnv, agySettings, agyWorkspace } from "./agy.mjs";
 import { parseDo } from "./shots.mjs";
 import { NO_DATA_META, capabilityLines, providersOf, ranked, scopeOf, tiesOf, winnersOf } from "./capabilities.mjs";
 import { ACTION_META, asksForChange, markReaskOf, matchAction, statusOf } from "./actions.mjs";
+import { CLAUDE_LEAN, claudeSettingsEnv } from "./claude-cli.mjs";
 import { fitsFolder, folderView, markersOf } from "./fits.mjs";
 
 const SERVER = path.join(ROOT, "src", "server.mjs");
@@ -390,7 +391,8 @@ export async function makeRouter(config) {
   const CLI = {
     "claude-cli": {
       bin: "claude",
-      args: (q) => ["-p", q.slice(0, 2000), "--system-prompt", systemPrompt(q), "--output-format", "json", "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence", ...(model ? ["--model", model] : [])],
+      args: (q) => ["-p", q.slice(0, 2000), "--system-prompt", systemPrompt(q), "--output-format", "json", ...CLAUDE_LEAN, "--strict-mcp-config", "--no-session-persistence", ...(model ? ["--model", model] : [])],
+      env: (base) => ({ ...base, ...claudeSettingsEnv() }),
       word: (out) => {
         const j = JSON.parse(out);
         if (j.is_error) throw new Error(String(j.result).slice(0, 160));

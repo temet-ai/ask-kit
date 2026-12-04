@@ -67,7 +67,7 @@ Every entry has `kind`. The other fields, as `src/ask.mjs` reads them:
 | `explicitCache` | api | Sends the system prompt with `cache_control: ephemeral`. |
 | `providerOrder` | api | OpenRouter only: `provider: { order, allow_fallbacks: true }`. |
 | `contextTokens` | api, Ollama | `num_ctx` for Ollama; default `OLLAMA_DEFAULT_CTX` (32768). |
-| `isolate` | codex-cli | `false` keeps the user's own Codex config and rules; see below. |
+| `isolate` | claude-cli, codex-cli | `false` keeps the user's own Claude Code or Codex setup; see below. |
 
 ## Keys
 
@@ -152,10 +152,25 @@ A CLI investigator must work through the REPL and nothing else. Each kind does t
 
 - `--strict-mcp-config --mcp-config <file>`: only the `repl` server, from a temporary JSON file
   written per call and deleted afterwards. The user's own MCP servers are not loaded.
-- `--disallowedTools` with `CLAUDE_DENY`: `Bash`, `Read`, `Grep`, `Glob`, `Edit`, `Write`,
-  `NotebookEdit`, `WebFetch`, `WebSearch`, `Agent`, `Task`, `Skill`, `TodoWrite`.
-- `--append-system-prompt-file <instructions>` and `--permission-mode bypassPermissions`, so the
-  REPL tools run without a prompt that nobody could answer.
+- `--system-prompt-file <file>`: the domain's instructions and how to work the REPL
+  (`REPL_HOW_START` and `REPL_HOW_END`, the same text the API loop sends), written by
+  `claudeSystemFile` to `STATE_DIR/warm/claude-system-<domain>.md`. It takes the place of Claude
+  Code's own system prompt.
+- `CLAUDE_LEAN` from `src/claude-cli.mjs`: `--tools ""` (no built-in tools; MCP tools still load),
+  `--setting-sources ""` (none of the user's settings files, so no hooks, plugins, permissions,
+  CLAUDE.md or rules) and `--disable-slash-commands` (no skills).
+- `claudeSettingsEnv` passes the `env` block of `~/.claude/settings.json` (or
+  `$CLAUDE_CONFIG_DIR/settings.json`) as environment variables, without `CLAUDE_CODE_PLUGIN_DIRS`,
+  since skipping the settings files drops it too and a proxy or CA file set there is still needed.
+- `--permission-mode bypassPermissions`, so the REPL tools run without a prompt that nobody could
+  answer.
+
+On Haiku, a one-word question carried about 20,500 prompt tokens with Claude Code's own setup and
+about 1,350 with these flags. A backend with `isolate: false` gets the earlier flags instead:
+`--append-system-prompt-file <instructions>`, `--disallowedTools` with `CLAUDE_DENY` (`Bash`,
+`Read`, `Grep`, `Glob`, `Edit`, `Write`, `NotebookEdit`, `WebFetch`, `WebSearch`, `Agent`,
+`Task`, `Skill`, `TodoWrite`) and the user's own settings. The router's claude call and the
+default `labeller` use `CLAUDE_LEAN` too.
 - The working directory is `STATE_DIR/warm/cwd`, an empty folder.
 
 **codex-cli** (`codexArgs`):
@@ -233,7 +248,7 @@ into the asking agent's own state.
 - Add a new kind of backend (another agent CLI, a different protocol): a function in `ask.mjs`
   and an entry in `KINDS` and `AGENT_CLIS`, plus detection and setup choices.
   [Add a backend](../guides/add-a-backend.md) goes through it.
-- Change what a CLI may do: `CLAUDE_DENY`, `codexArgs`, the flags in `askCopilot` and `askAgy`, and
+- Change what a CLI may do: `CLAUDE_LEAN` and `claudeArgs`, `codexArgs`, the flags in `askCopilot` and `askAgy`, and
   `agySettings`. Run a real
   ask on that CLI afterwards; the flags change between CLI releases and no test covers them.
 - Keys: `resolveKey`, `storeKey` and `readEnvFile`. Keep the rule that config never holds a key

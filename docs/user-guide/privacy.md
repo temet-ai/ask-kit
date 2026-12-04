@@ -16,6 +16,9 @@
   to the router's backend (`router.backend`, else the investigator's), with the question, the
   working directory and what each enabled domain answers. On an agent CLI (`claude`, `codex`,
   `copilot`, `agy`) that call goes to the CLI's provider like any other prompt you send it.
+- On a `claude-cli` backend, the investigator, the router and the labeller send ask-kit's own
+  system prompt in place of Claude Code's, and leave out your CLAUDE.md, rules, skills, hooks and
+  plugins. A backend with `isolate: false` sends them as Claude Code normally does.
 - When you set `escalate` or `hedge` in the config, a slow ask also goes to that second backend:
   the question, and for `escalate` the code of the cells already run with the start of each
   result. A backend's `body` fields go with each of its requests.
