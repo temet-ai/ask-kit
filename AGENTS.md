@@ -97,7 +97,8 @@ install). In short:
 
 ## If something fails
 
-- `ask-kit detect` shows what was found; `ask-kit doctor` checks the config.
+- `ask-kit detect` shows what was found; `ask-kit doctor` checks the config and each agent's `ask`
+  registration, and rewrites one that names a program that is gone.
 - An agent CLI (claude, codex, copilot) as the investigator must be signed in: run it once by
   hand.
 - Codex drops tool calls at 60 s by default; setup sets `tool_timeout_sec = 600` for `ask` in its

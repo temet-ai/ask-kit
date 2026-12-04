@@ -54,6 +54,7 @@ Every file in the repository except `docs/`, `package-lock.json` and the notices
 | [src/gallery.mjs](https://github.com/temet-ai/ask-kit/blob/main/src/gallery.mjs) | `ask-kit gallery` and `ask-kit add`: shared domains from GitHub. See [domains.md](domains.md). |
 | [src/config.mjs](https://github.com/temet-ai/ask-kit/blob/main/src/config.mjs) | Folder locations (`CONFIG_DIR`, `STATE_ROOT`), `loadConfig`/`saveConfig`, key storage and lookup (`storeKey`, `resolveKey`), `callerSession`, `slug`. |
 | [src/platform.mjs](https://github.com/temet-ai/ask-kit/blob/main/src/platform.mjs) | `which`, `spawnCli`, `runCli` (Windows `.cmd` shims) and `rgPath` (system or bundled ripgrep). |
+| [src/stable-paths.mjs](https://github.com/temet-ai/ask-kit/blob/main/src/stable-paths.mjs) | `stableNode`, `stableBin`, `askKitCommand`: Node and ask-kit by paths that outlive an upgrade or a rename of the package, for the agents' `ask` registrations, the installed skills and the guide. See [setup.md](setup.md). |
 | [src/providers.mjs](https://github.com/temet-ai/ask-kit/blob/main/src/providers.mjs) | The tables `API_PRESETS`, `AGENT_CLIS` and `AGENTS`: every model source and every coding agent ask-kit knows. |
 | [src/ollama.mjs](https://github.com/temet-ai/ask-kit/blob/main/src/ollama.mjs) | `ollamaChat` and `ollamaContextLength`: Ollama through `/api/chat` so the context size can be set. |
 | [src/report.mjs](https://github.com/temet-ai/ask-kit/blob/main/src/report.mjs) | `report`: what `ask-kit report` prints from the journals. See [setup.md](setup.md). |

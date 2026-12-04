@@ -137,10 +137,20 @@ Config never holds a key. `resolveKey(ref)` reads `{env}` or `{file, var}` at us
 
 ## Registering `ask`: `REGISTER`
 
-`SERVE` is `{command: process.execPath, args: [<root>/bin/ask-kit.mjs, "serve"]}`: the absolute
-path of the Node that ran setup. Each registrar returns an object with `what` (shown to the user),
-`run()` and `remove()`. The entries are built when `plan` runs, so some read the machine at that
-point.
+`SERVE` is `{command: stableNode(), args: [stableBin(), "serve"]}`, two paths chosen to outlive
+an upgrade:
+
+- `stableNode()` is the Node that ran setup, by its version manager's major-version alias when
+  one leads to the same binary (mise keeps `installs/node/26` pointing at the newest 26.x), so a
+  patch upgrade that removes `26.14.0` leaves the registration working.
+- `stableBin()` is the `ask-kit` link on `PATH` (npm's bin link, such as `~/.local/bin/ask-kit`)
+  when it leads to this script, or to any ask-kit when this one runs from Claude Code's plugin
+  cache or npx's cache. The link keeps its name when the package is renamed or reinstalled. A
+  checkout or clone with no link keeps `<root>/bin/ask-kit.mjs`.
+
+Each registrar returns an object with `what` (shown to the user), `current` (the `{command, args}`
+registered now, or null), `run()` and `remove()`. The entries are built when `plan` runs, so some
+read the machine at that point. opencode's asks for its version only in `run()`.
 
 | Agent | What it writes |
 |---|---|
@@ -152,6 +162,26 @@ point.
 
 `jsonServer()` reads the file (an unreadable or missing file counts as `{}`), sets the key and
 writes it back, with two-space indentation.
+
+### Repairing a registration whose program is gone
+
+`checkRegistrations(clients, {fix})` reads each agent's registration through `current` and gives
+it a state: `ok`; `missing` (none); `broken` (its program, or the ask-kit script among its
+arguments, no longer exists); or `skipped` (Codex's `[mcp_servers.ask]` outside the markers, or an
+`ask` whose command and arguments do not name ask-kit). With `fix`, a `broken` one is written
+again with `SERVE`. A `missing` one is left as it is, since the person may have removed it.
+Claude Code is not read: the plugin brings its `ask`.
+
+This covers what happened when the package was renamed from `ask-kit` to `@temet-ai/ask-kit`:
+Codex, Copilot CLI and opencode kept the old package's path and had no working `ask`, while
+Claude Code's came from the plugin and kept working. Three places run it with `fix`:
+
+- the plugin's SessionStart hook (`ask-kit plugin start`), for `config.clients`, printing one
+  line per repaired agent into the session's context;
+- `init`, printing every agent's state;
+- `doctor`, printing every agent's state.
+
+`registrationLine(row)` is the line each prints.
 
 ## The bundle: skills, agent and rule
 
@@ -168,7 +198,7 @@ each agent's own format and folder, driven by `TARGETS`:
 
 opencode and Gemini have `verified: false`: the format comes from the agent's documentation.
 
-`render(text)` replaces `{{ASK_KIT}}` (the Node path plus `bin/ask-kit.mjs`) and `{{AGENTS_MD}}`
+`render(text)` replaces `{{ASK_KIT}}` (`stableNode()` plus `stableBin()`, from `src/stable-paths.mjs`) and `{{AGENTS_MD}}`
 (the guide's path) in every file, so a skill names the exact command for this machine.
 `filesFor(agent)` reads `bundle/skills/*/SKILL.md`, `bundle/agents/*.md` and `bundle/rules/ask.md`.
 
@@ -207,11 +237,14 @@ strips each recorded block. It saves the manifest, dropping removed entries.
 3. `present` = the `TARGETS` agents whose detection has `onPath` true.
 4. `installBundle(present, {force})`.
 5. Prints a line per agent with its file count, and the files it left alone.
-6. Prints "not found here" for every agent in `TARGETS` that is not in `present`, **or** whose
+6. Runs `checkRegistrations(config.clients, {fix: true})` and prints a line per agent setup
+   registered.
+7. Prints "not found here" for every agent in `TARGETS` that is not in `present`, **or** whose
    base folder does not exist (the `skip-no-agent` row).
 
 It writes the bundle, `installed.json` and `AGENTS.md`. It does not write `config.json` and does
-not register `ask`; that is `setup` or `apply`.
+not add an `ask` registration; that is `setup` or `apply`. It only rewrites one whose program is
+gone.
 
 ### Why `init` and `questions` can disagree about an agent
 
@@ -236,6 +269,8 @@ The message "not found here" does not say which of the two causes applies.
 `doctor()` loads the config (it throws "not set up yet" without one), writes `AGENTS.md`, and prints:
 
 - Node version and platform, ripgrep and git;
+- each agent's `ask` registration from `checkRegistrations(config.clients, {fix: true})`, with a
+  broken one rewritten and said so;
 - for each source in `config.sources`, the session count, or `missing (<where>)`;
 - for each backend: for an `api` backend, a `GET <baseUrl>/models` with the key (8-second timeout),
   reporting the HTTP status, an unknown model, or `ok`; for Ollama the model's context length
@@ -257,7 +292,7 @@ removed.
 ## The guide: `src/agentsmd.mjs`
 
 `agentsMd()` builds a Markdown file with this machine's real values: the command
-(`process.execPath` plus `bin/ask-kit.mjs`), a "Now" section from `config.json` (sources,
+(`askKitCommand()`: `stableNode()` plus `stableBin()`), a "Now" section from `config.json` (sources,
 clients, backends, domains, router; or "Not set up yet"), the file locations from `config.mjs`,
 the domain folders from `domainDirs()`, the domains from `listDomains()`, and the task list an
 agent matches a request against. `writeAgentsMd()` rewrites the file only when the text changed,
@@ -312,8 +347,10 @@ there changes the report. See [the journal](../reference/journal.md).
   `test/bundle.mjs` runs `installBundle` against throwaway agent homes and asserts each action in
   the table above, the per-agent formats, an idempotent second run, `skip-edited` and
   `skip-not-ours`, block replacement, `uninstallBundle` keeping edited files, and the guide
-  containing the machine's config path. Nothing tests `detect`, `init()`, `doctor()`, `report`,
-  `register.mjs` for Claude Code, Gemini or opencode, or `ask-kit uninstall`.
+  containing the machine's config path. `test/registrations.mjs` covers `stableNode`, `stableBin`
+  and `checkRegistrations` for Codex, Copilot CLI and opencode, including the SessionStart
+  repair. Nothing tests `detect`, `init()`, `doctor()`, `report`, `register.mjs` for Claude Code
+  or Gemini, or `ask-kit uninstall`.
 
 ### Things to watch for
 
@@ -327,7 +364,7 @@ there changes the report. See [the journal](../reference/journal.md).
   install its bundle.
 - **Gemini registration ignores `GEMINI_CLI_HOME`**, while the bundle and the transcript adapter
   honour it.
-- **`render()` and `agentsMd()` build the command differently.** `render()` passes `process.execPath`
+- **`render()` and `agentsMd()` build the command differently.** `render()` passes the Node path
   through `JSON.stringify(...).slice(1, -1)`, which doubles backslashes on Windows, and neither
   quotes a path with spaces.
 - **The guide's table is split.** In `agentsMd()` the line "Domains available now ..." sits between

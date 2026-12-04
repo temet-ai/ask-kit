@@ -4,14 +4,16 @@ Start with these two:
 
 ```sh
 ask-kit detect   # what was found: agents, transcripts, logins, keys, local models, tools
-ask-kit doctor   # whether the config works: sources, backends, tools
+ask-kit doctor   # whether the config works: sources, backends, tools, each agent's ask
 ```
 
 ## The agent does not have `ask`
 
-Restart the agent after setup; agents load MCP servers when they start. Then check the table in
-[What init puts in each agent](command-line.md#what-init-puts-in-each-agent) for where the tool
-should be registered for that agent.
+Restart the agent after setup; agents load MCP servers when they start. `ask-kit doctor` prints
+what each agent's `ask` runs. When that names a program that is gone, as after ask-kit moved or
+its package was renamed, doctor writes the registration again; restart the agent after it. Then
+check the table in [What init puts in each agent](command-line.md#what-init-puts-in-each-agent)
+for where the tool should be registered for that agent.
 
 ## Codex drops the call after a minute
 

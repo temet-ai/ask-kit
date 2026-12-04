@@ -6,7 +6,7 @@ ask-kit setup                    set up in the terminal
 ask-kit questions                setup questions and suggestions as JSON (what the skill reads)
 ask-kit apply <answers.json> [--dry-run]
 ask-kit detect [--json]          what this machine has (agents, transcripts, logins, keys, local models, tools)
-ask-kit doctor                   check sources, backends and tools
+ask-kit doctor                   check sources, backends, tools and each agent's ask (rewrites one whose program is gone)
 ask-kit ask "<question>" [--domain sessions|code] [--backend name] [--continue]
 ask-kit run <kit> <script> [key=value ...]   run a kit script with no model (a shot)
 ask-kit kit update [--machines]                    bring every linked kit checkout to its upstream, here or on every machine in the config

@@ -374,6 +374,10 @@ async function init() {
     console.log(`✓ ${TARGETS[agent].label}${TARGETS[agent].verified === false ? " (format from its docs, not yet checked on a real install)" : ""}: ${list.length - kept.length} file(s)`);
     for (const k of kept) console.log(`    left alone (${k.action === "skip-edited" ? "you edited it" : "not ask-kit's"}): ${k.path}  — --force replaces it`);
   }
+  // The agents setup gave `ask`: one whose registration names a program that is gone is written again.
+  const { loadConfig } = await import("../src/config.mjs");
+  const { checkRegistrations, registrationLine } = await import("../src/setup/register.mjs");
+  for (const row of checkRegistrations(loadConfig({ required: false })?.clients, { fix: true })) console.log(registrationLine(row));
   const none = Object.keys(TARGETS).filter((a) => !present.includes(a) || by[a]?.[0]?.action === "skip-no-agent");
   if (none.length) console.log(`  not found here:\n${none.map((a) => `    ${TARGETS[a].label}: ${whyNotFound(a, d.agents[a])}`).join("\n")}`);
   if (!d.tools.nodeOk) console.log(`! Node ${d.tools.node}: ask-kit needs Node 26.`);
@@ -402,7 +406,14 @@ async function plugin(sub) {
     writeAgentsMd();
     // `ask-kit init` from before the plugin already put the rule in ~/.claude/rules.
     if (!fs.existsSync(path.join(TARGETS["claude-code"].base(), "rules", "ask-kit.md"))) console.log(render(fs.readFileSync(path.join(ROOT, "bundle", "rules", "ask.md"), "utf8")).trim());
-    if (!loadConfig({ required: false })) console.log("\nask-kit is installed as a Claude Code plugin but not set up yet, so `ask` will say so. When the user wants to use it, follow the ask-kit-setup skill.");
+    const c = loadConfig({ required: false });
+    if (!c) console.log("\nask-kit is installed as a Claude Code plugin but not set up yet, so `ask` will say so. When the user wants to use it, follow the ask-kit-setup skill.");
+    // Another agent's `ask` that names a program that is gone (ask-kit moved, or its package was
+    // renamed) is written again here, and said, so it does not stay broken where nobody looks.
+    if (c?.clients?.length) {
+      const { checkRegistrations, registrationLine } = await import("../src/setup/register.mjs");
+      for (const row of checkRegistrations(c.clients, { fix: true })) if (row.state === "broken") console.log(`ask-kit: ${registrationLine(row)}`);
+    }
     return;
   }
   // The async SessionStart hook: starts the warm-ups detached and names what is ready on the next turn.
@@ -464,6 +475,8 @@ async function doctor() {
   const { rgPath, which } = await import("../src/platform.mjs");
   console.log(`config: ${CONFIG_FILE}\nguide:  ${writeAgentsMd()}`);
   console.log(`  node ${process.version} on ${process.platform}-${process.arch}; ripgrep ${rgPath() ?? "MISSING"}; git ${which("git") ?? "missing"}`);
+  const { checkRegistrations, registrationLine } = await import("../src/setup/register.mjs");
+  for (const row of checkRegistrations(c.clients, { fix: true })) console.log(`  ${registrationLine(row)}`);
   const h = makeHistory({ sources: c.sources });
   for (const s of h.sources()) console.log(`  source ${s.name}: ${s.available ? `${(await h.sessions({ source: s.name, limit: 0 })).total} sessions` : `missing (${s.where})`}`);
   for (const [n, b] of Object.entries(c.backends.list)) {

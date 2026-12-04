@@ -13,6 +13,7 @@ import path from "node:path";
 import { CONFIG_DIR, ROOT } from "../config.mjs";
 
 import { AGENTS_MD } from "../agentsmd.mjs";
+import { stableBin, stableNode } from "../stable-paths.mjs";
 
 const BUNDLE = path.join(ROOT, "bundle");
 const MANIFEST = path.join(CONFIG_DIR, "installed.json");
@@ -79,7 +80,7 @@ const MARK = ["<!-- >>> ask-kit: written by `ask-kit init`; edits inside are rep
  * it loads a skill or agent, and the guide is named by its usual place.
  */
 export function render(text, { plugin = false } = {}) {
-  const cmd = plugin ? 'node "${CLAUDE_PLUGIN_ROOT}/bin/ask-kit.mjs"' : `${JSON.stringify(process.execPath).slice(1, -1)} ${path.join(ROOT, "bin", "ask-kit.mjs")}`;
+  const cmd = plugin ? 'node "${CLAUDE_PLUGIN_ROOT}/bin/ask-kit.mjs"' : `${JSON.stringify(stableNode()).slice(1, -1)} ${stableBin()}`;
   const guide = plugin ? "~/.config/ask-kit/AGENTS.md (Windows: %APPDATA%\\ask-kit\\AGENTS.md; `ask-kit doctor` prints where)" : AGENTS_MD;
   return text.replaceAll("{{ASK_KIT}}", cmd).replaceAll("{{AGENTS_MD}}", guide);
 }

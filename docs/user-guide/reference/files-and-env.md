@@ -110,6 +110,12 @@ The `ask` MCP server is registered in a different file for each agent:
 | Gemini CLI | `mcpServers.ask` in `~/.gemini/settings.json`, with `timeout` 600000 |
 | opencode | `mcp.ask` in `$XDG_CONFIG_HOME/opencode/opencode.json`, with `timeout` 600000 |
 
+Each registration names Node and ask-kit by paths that outlive an upgrade: the version manager's
+major-version alias for Node when there is one (`~/.local/share/mise/installs/node/26/bin/node`),
+and the `ask-kit` link on `PATH` (`~/.local/bin/ask-kit`), which keeps its name when the package is
+renamed. A registration that names a program that is gone is rewritten by `ask-kit doctor`,
+`ask-kit init` and the Claude Code plugin's session start.
+
 ## Transcripts read
 
 The sessions domain reads these. It never writes them.

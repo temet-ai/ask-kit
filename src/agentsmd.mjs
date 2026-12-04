@@ -7,6 +7,7 @@ import path from "node:path";
 import { CONFIG_DIR, CONFIG_FILE, KEYS_FILE, ROOT, STATE_ROOT, loadConfig } from "./config.mjs";
 import { domainDirs, listDomains } from "./domains.mjs";
 import { kitDirs, kitsLeftOut } from "./kits.mjs";
+import { askKitCommand } from "./stable-paths.mjs";
 
 export const AGENTS_MD = path.join(CONFIG_DIR, "AGENTS.md");
 
@@ -23,7 +24,7 @@ export function agentsMd() {
   try {
     c = loadConfig({ required: false });
   } catch {}
-  const cmd = `${process.execPath} ${path.join(ROOT, "bin", "ask-kit.mjs")}`;
+  const cmd = askKitCommand();
   const now = c
     ? [
         `- Transcripts read: ${c.sources?.join(", ") || "none"}`,
