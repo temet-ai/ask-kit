@@ -16,7 +16,11 @@ fs.writeFileSync(
   path.join(tmp, "config", "config.json"),
   JSON.stringify({ version: 1, sources: ["claude-code", "codex", "copilot-cli", "opencode"], backends: { default: "x", list: { x: { kind: "api", preset: "ollama", model: "none" } } }, domains: { sessions: {}, code: {} } }),
 );
-const env = { ...process.env, ASK_KIT_CONFIG: path.join(tmp, "config"), ASK_KIT_STATE: path.join(tmp, "state"), ASK_KIT_DOMAIN: "sessions", ASK_KIT_SESSION: "repl-test" };
+// An empty home: the sources find no transcripts, so the test does not read this machine's (a busy
+// machine with years of them took over a minute for one cell).
+const home = path.join(tmp, "home");
+const env = { ...process.env, HOME: home, XDG_DATA_HOME: path.join(home, ".local", "share"), ASK_KIT_CONFIG: path.join(tmp, "config"), ASK_KIT_STATE: path.join(tmp, "state"), ASK_KIT_DOMAIN: "sessions", ASK_KIT_SESSION: "repl-test" };
+for (const k of ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME", "GEMINI_CLI_HOME", "OPENCODE_DB"]) delete env[k];
 
 async function open(extra) {
   const c = new Client({ name: "test", version: "0" });

@@ -38,7 +38,9 @@ assert.ok(!first.isError, firstText);
 assert.match(firstText, /^Angua is on duty at Cable Street/);
 assert.match(firstText, /more is coming: ask again with continue: true/);
 assert.doesNotMatch(firstText, /\[watch · fake · early/, "no footer unless config sets footer: true");
-assert.ok(firstMs < HOLD_MS, `the early answer came before the held step (${firstMs} ms)`);
+// Measured against the held reply itself, so a slow start of the REPL server on a busy machine does not count.
+const heldEnds = fake.at[2] ? fake.at[2] + HOLD_MS : Infinity;
+assert.ok(t0 + firstMs < heldEnds, `the early answer came before the held step ended (${heldEnds - t0 - firstMs} ms short)`);
 assert.ok(fake.requests[0].tools.some((t) => t.function.name === "early_answer"), "the loop offers early_answer");
 assert.match(fake.requests[0].messages[0].content, /call `early_answer`/, "the instructions say when to use it");
 
