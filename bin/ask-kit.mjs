@@ -40,6 +40,10 @@ const positional = argv.slice(1).filter((a, i, all) => !a.startsWith("--") && !(
 async function main() {
   switch (cmd) {
     case "serve": {
+      // An agent ends `serve` by closing its input. One started from a shell whose input stays open
+      // after the shell has gone would run on, so it also ends when its parent process has gone.
+      const parent = process.ppid;
+      setInterval(() => process.ppid !== parent && process.exit(0), 2000).unref();
       (await import("../src/agentsmd.mjs")).writeAgentsMd();
       const domain = flag("domain");
       if (domain) {
