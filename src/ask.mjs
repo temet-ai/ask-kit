@@ -32,6 +32,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { ACTION_META, SHADOW_EVERY, asksForChange, logRun, logShadow, matchAction, noteQuestion, openerFor, runCount, shapeProblem, statusOf } from "./actions.mjs";
 import { kitProfile } from "./report.mjs";
 import { CLAUDE_LEAN, claudeSettingsEnv } from "./claude-cli.mjs";
+import { investigatorLimit, takeSlot } from "./slots.mjs";
 import { insertQuotes, quotedIds, quotesPath, readQuotes, unknownIds } from "./quotes.mjs";
 
 // Set while a run goes on in the background (a shadow run or a hedge): `true`, or `{ last }` to
@@ -997,7 +998,22 @@ export function registerAsk(server, ctx) {
     };
   }
 
-  const KINDS = { "claude-cli": askClaude, "codex-cli": askCodex, "copilot-cli": askCopilot, "agy-cli": askAgy, api: askApi };
+  // An investigator process takes one of the machine's investigator slots before it starts and gives
+  // it back when it ends (src/slots.mjs); time spent waiting for one comes off its limit. The API
+  // loop runs in this process and takes none.
+  const gated = (fn) => async (backend, question, ms, cont, signal, ...rest) => {
+    let cfg = {};
+    try {
+      cfg = loadConfig();
+    } catch {}
+    const { release, waitedMs } = await takeSlot({ limit: investigatorLimit(cfg), signal });
+    try {
+      return await fn(backend, question, Math.max(1000, ms - waitedMs), cont, signal, ...rest);
+    } finally {
+      release();
+    }
+  };
+  const KINDS = { "claude-cli": gated(askClaude), "codex-cli": gated(askCodex), "copilot-cli": gated(askCopilot), "agy-cli": gated(askAgy), api: askApi };
 
   // A hedge (config `hedge`): once a new ask passes the kit's usual time with no answer, a second
   // backend takes the same question in the background, as a shadow run does; the first good answer

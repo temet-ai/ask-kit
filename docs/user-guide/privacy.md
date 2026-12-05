@@ -34,7 +34,8 @@ that CLI's service under its own terms, and the sessions appear in its history.
 - Under `~/.config/ask-kit/`: the config, the guide for agents and `keys.env`.
 - Under `~/.local/state/ask-kit/`: the journals of every ask and cell (each ask's record says
   whether it could change things, `act`), REPL snapshots, warm investigator sessions and the
-  transcript index. The router keeps each routed question, and in
+  transcript index. `investigators/slot.N/pid` holds the process id of the ask-kit server whose
+  investigator is running, for as long as it runs. The router keeps each routed question, and in
   `router/bench.jsonl` every misrouted question with where it went and where it should have gone.
   For follow-ups, `warm/last-<caller>.json` holds the last conversation with each backend (with
   the model's reasoning on an API backend), and for

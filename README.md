@@ -147,8 +147,9 @@ session `find-sessions` matched (title, first prompt, top words), the code map o
 source lines), a lookup counter per
 Claude Code session (with the kinds of lookup, such as `git log`, the kits that would answer them,
 and, until the hook names the question they seem to be for, the search terms, files and commands of
-the last few lookups) and a log of the nudges the plugin's hook gave (time, session id, kind of
-lookup; no commands or prompts) and, for the one in 20
+the last few lookups), a log of the nudges the plugin's hook gave (time, session id, kind of
+lookup; no commands or prompts), the process id of each ask-kit server whose investigator is
+running (`investigators/`), and, for the one in 20
 action answers that a model checks in the background, both answers. Each ask's journal row
 holds how many of the answer's citations resolved, and the ones that did not (a path and line,
 or a session and event); the check reads local files and transcripts only. Script results with an
