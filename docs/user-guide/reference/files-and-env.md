@@ -30,9 +30,9 @@ paths. Folders are created with mode `0700` and the files below with `0600` wher
 
 | Path | Written by | Read by | Contents |
 |---|---|---|---|
-| `config.json` | `ask-kit setup`, `apply`, `add` | every server and command | The [config](config.md). Written through a temporary file and a rename, mode `0600`. |
+| `config.json` | `ask-kit setup`, `apply`, `set backend`, `add` | every server and command | The [config](config.md). Written through a temporary file and a rename, mode `0600`. |
 | `keys.env` | setup, when you paste a key | key lookup | `NAME=value` lines, mode `0600`. Config refers to it with `{ "file", "var" }`. |
-| `AGENTS.md` | `init`, `setup`, `apply`, `doctor`, `serve`, `add` | agents | ask-kit's guide for agents, rewritten when its text changes, with this machine's paths and current config. Edits are overwritten. |
+| `AGENTS.md` | `init`, `setup`, `apply`, `set backend`, `doctor`, `serve`, `add` | agents | ask-kit's guide for agents, rewritten when its text changes, with this machine's paths and current config. Edits are overwritten. |
 | `installed.json` | `init`, `setup`, `apply` | `init`, `uninstall` | `{ "files": { "<path>": "<hash>" }, "blocks": { "<path>": true } }`: the first 16 hex characters of the SHA-256 of each file ask-kit wrote, and the files holding a marked block. A file whose hash differs is one you edited, and ask-kit leaves it alone. |
 | `domains/<name>/` | you, or `ask-kit add --yes` | every server | Your own domains. A folder here wins over a built-in domain of the same name. Needs a `domain.mjs`. |
 

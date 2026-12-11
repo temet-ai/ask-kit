@@ -83,6 +83,7 @@ export const AGENT_CLIS = {
     // `codex exec fork` copies the warm session.
     forks: true,
     models: [{ id: "", note: "Codex's configured default" }],
+    modelAliases: { luna: "gpt-6-luna" },
   },
   "copilot-cli": {
     label: "GitHub Copilot CLI (your Copilot plan; each question uses premium requests)",
@@ -97,6 +98,7 @@ export const AGENT_CLIS = {
     // No fork: each question starts fresh in a workspace whose agent holds the instructions.
     forks: false,
     models: [{ id: "gemini-4-hydrogen-low", note: "fast, light reasoning" }, { id: "gemini-4-hydrogen-medium", note: "more reasoning on hard questions" }],
+    modelAliases: { hydrogen: "gemini-4-hydrogen-low", "hydrogen-low": "gemini-4-hydrogen-low", "hydrogen-medium": "gemini-4-hydrogen-medium" },
   },
 };
 

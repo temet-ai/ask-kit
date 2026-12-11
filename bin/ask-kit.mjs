@@ -3,6 +3,7 @@
 //
 //   ask-kit init [--force]       put ask-kit's skills, agent and rule into every agent found, write its guide
 //   ask-kit setup                set up in the terminal: questions from what this machine has
+//   ask-kit set backend <provider|name> [model]   switch the default (codex luna, claude haiku, agy hydrogen)
 //   ask-kit detect [--json]      what this machine has (agents, transcripts, CLIs, keys, local models)
 //   ask-kit questions            the setup questions and suggested answers, as JSON (for an agent)
 //   ask-kit apply <file|-> [--dry-run]   apply answers (JSON) from an agent or a file
@@ -78,6 +79,8 @@ async function main() {
     }
     case "setup":
       return wizard();
+    case "set":
+      return (await import("../src/setup/set-backend.mjs")).setCommand(argv.slice(1));
     case "init":
       return init();
     case "plugin":
@@ -269,7 +272,7 @@ On a machine without ask-kit yet:
     case "uninstall":
       return uninstall();
     default:
-      console.log(fs.readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(1, 12).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
+      console.log(fs.readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(1, 13).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
       if (cmd && cmd !== "help" && cmd !== "--help") process.exitCode = 1;
   }
 }

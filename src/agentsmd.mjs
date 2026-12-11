@@ -77,7 +77,12 @@ needs restarting.
 
 Match the request to one of these. Show the user what will change before changing it.
 
-- **Set up, or change what it uses** (models, transcripts, agents, domains): run
+- **Switch the default backend**: \`ask-kit set backend codex luna\`,
+  \`ask-kit set backend claude haiku\`, or \`ask-kit set backend agy hydrogen\`.
+  A configured backend name also works. Omit the choice to see the current default;
+  \`--dry-run\` previews a change. Kit overrides and a router using the old default follow it;
+  separately configured choices stay. Restart existing agents to load the change.
+- **Set up, or change transcripts, agents and domains**: run
   \`ask-kit questions\`, ask the user the questions it prints (options, suggestion and why
   included), write the answers as JSON, show \`ask-kit apply <file> --dry-run\`, then apply. The
   ask-kit-setup skill has the details. Restart the agents afterwards so they load \`ask\`. A kit

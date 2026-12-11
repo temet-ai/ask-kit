@@ -2,7 +2,8 @@
 
 `config.json` holds what setup decided: which transcripts to read, which agents got the `ask` tool,
 which models can investigate, which domains are on, and how the router picks a domain. Setup
-writes it with `ask-kit setup` or `ask-kit apply`. You can edit it by hand. Every server reads it
+writes it with `ask-kit setup` or `ask-kit apply`; `ask-kit set backend <provider|name> [model]`
+switches the default and references to the old default. You can edit it by hand. Every server reads it
 when it starts, so restart your agents after a change; the investigator itself needs no restart.
 
 Where the file lives, per system, is in [Files and environment variables](files-and-env.md).
@@ -12,6 +13,8 @@ Source: [`src/config.mjs`](https://github.com/temet-ai/ask-kit/blob/main/src/con
 (`loadConfig`, `saveConfig`, `resolveKey`),
 [`src/setup/apply.mjs`](https://github.com/temet-ai/ask-kit/blob/main/src/setup/apply.mjs)
 (`plan`, `backendFor`),
+[`src/setup/set-backend.mjs`](https://github.com/temet-ai/ask-kit/blob/main/src/setup/set-backend.mjs)
+(`planBackend`, `setCommand`),
 [`src/providers.mjs`](https://github.com/temet-ai/ask-kit/blob/main/src/providers.mjs)
 (`API_PRESETS`, `AGENT_CLIS`),
 [`src/ask.mjs`](https://github.com/temet-ai/ask-kit/blob/main/src/ask.mjs) (`registerAsk`,

@@ -56,6 +56,14 @@ export function saveConfig(config) {
   fs.renameSync(tmp, CONFIG_FILE);
 }
 
+// Replace references to a backend while keeping separately configured choices.
+export function replaceBackend(config, from, to) {
+  if (config.backends?.default === from) config.backends.default = to;
+  for (const k of ["router", "escalate", "hedge"]) if (config[k]?.backend === from) config[k].backend = to;
+  for (const d of Object.values(config.domains ?? {})) if (d && typeof d === "object" && d.backend === from) d.backend = to;
+  return config;
+}
+
 /** Store a pasted key in keys.env (0600) and return the reference config keeps instead of the key. */
 export function storeKey(name, value) {
   fs.mkdirSync(CONFIG_DIR, { recursive: true, mode: 0o700 });

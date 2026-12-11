@@ -72,8 +72,32 @@ that question, and tick "from now on" to make it the default. See
 
 ## Change or mix models
 
+Switch the default from the shell:
+
+```sh
+ask-kit set backend codex luna
+ask-kit set backend claude haiku
+ask-kit set backend agy hydrogen
 ```
-Read ~/.config/ask-kit/AGENTS.md, then switch ask's default model to codex.
+
+`luna` expands to `gpt-6-luna`; `hydrogen` and `hydrogen-low` expand to
+`gemini-4-hydrogen-low`. `hydrogen-medium` selects `gemini-4-hydrogen-medium`. Full model IDs
+are passed through. The command saves the choice without calling the model or checking login.
+
+Omit the model to select a backend already configured with that name. Otherwise, `codex` and
+`copilot` use their CLI defaults, `claude` uses `haiku`, and `agy` uses Hydrogen Low. You can
+also select a configured API backend by name, such as `ask-kit set backend deepseek`.
+
+The router, kit overrides, hedge and escalation settings follow the old default when they use
+it. A router that follows it drops its old model override. Separately configured choices stay
+as they are. Restart existing agents to load the change.
+
+`ask-kit set backend` shows the current default and configured names. Add `--dry-run` to preview
+a switch, or `--json` for structured output.
+
+For a domain-specific choice, ask your agent:
+
+```
 Read ~/.config/ask-kit/AGENTS.md, then answer code questions with deepseek.
 ```
 

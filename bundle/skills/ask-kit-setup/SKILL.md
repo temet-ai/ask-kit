@@ -89,6 +89,14 @@ restarts) only when a request asks for it: one that opens with what to do, or se
 
 ## Changing it later
 
+For a default-backend switch, use `ask-kit set backend <provider|configured-name> [model]`:
+`codex luna`, `claude haiku`, or `agy hydrogen`. Full model IDs also work. With no choice,
+`ask-kit set backend` shows the current default and configured names. Use `--dry-run` to preview.
+The router, kit overrides, hedge and escalation settings follow the old default when they use
+it; separately configured choices stay. A router that follows it drops its old model override.
+Restart existing agents after switching. This command saves config without calling a model.
+
+For other setup changes:
 Run this conversation again: `ask-kit questions` shows the current config in `existing`, and
 `apply` replaces it. Registrations are idempotent (Codex's lives between `# >>> ask-kit` markers
 in its config.toml).

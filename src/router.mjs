@@ -19,7 +19,8 @@ import crypto from "node:crypto";
 import os from "node:os";
 import fs from "node:fs";
 import path from "node:path";
-import { CONFIG_FILE, ROOT, STATE_ROOT, VERSION, callerSession, loadConfig, resolveKey, saveConfig, slug } from "./config.mjs";
+import { CONFIG_FILE, ROOT, STATE_ROOT, VERSION, callerSession, loadConfig, replaceBackend, resolveKey, saveConfig, slug } from "./config.mjs";
+export { replaceBackend } from "./config.mjs";
 import { indexDomain, loadDomain } from "./domains.mjs";
 import { API_PRESETS } from "./providers.mjs";
 import { AGY_HOME, agyEnv, agySettings, agyWorkspace } from "./agy.mjs";
@@ -197,15 +198,6 @@ export function backendChoices(list = {}, failed) {
     .map(([name, b]) => ({ name, same: group(b) === shared, label: `${name}: ${what(b)}` }))
     .map((c) => ({ ...c, label: c.same ? `${c.label} (same ${list[c.name].kind === "api" ? "key" : "account"}, likely refused too)` : c.label }))
     .sort((a, b) => a.same - b.same);
-}
-
-// Puts `to` wherever the config names `from`: the default, the router, escalate, hedge, and each
-// domain pinned to it.
-export function replaceBackend(config, from, to) {
-  if (config.backends?.default === from) config.backends.default = to;
-  for (const k of ["router", "escalate", "hedge"]) if (config[k]?.backend === from) config[k].backend = to;
-  for (const d of Object.values(config.domains ?? {})) if (d && typeof d === "object" && d.backend === from) d.backend = to;
-  return config;
 }
 
 // The form a person answers when a backend refused: which backend answers instead, and whether it
