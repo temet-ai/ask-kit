@@ -145,7 +145,7 @@ const broken = await improvementBrief("thieves", { scanned: { chains: [{ ...chai
 assert.equal(broken.chains.outcomesMissing, "mike is down", "a review says when outcomes are missing");
 
 // Labels: a model gives chains their questions; they count per question, and a review says which it answered.
-const { labelKit, readLabels, promptFor, shares } = await import("../src/label.mjs");
+const { labelKit, labelKits, readLabels, promptFor, shares } = await import("../src/label.mjs");
 const labeller = path.join(tmp, "labeller.mjs");
 fs.writeFileSync(labeller, `let t=""; process.stdin.on("data",(d)=>t+=d).on("end",()=>{ const n=(t.match(/^\\{"n":/gm)||[]).length; console.log("Here: " + JSON.stringify(Array.from({length:n},(_, i)=> i===2 ? {n:3,question:"x",cause:"nonsense"} : {n:i+1,question:i<2?"Where is the toll booth?":"own work",cause:i<2?"gap":"own-output",answer:null}))); });`);
 const tolls = { chains: Array.from({ length: 5 }, (_, i) => ({ ...chain, session: `cohen${i}`, id: `l${i}`, kit: "tolls", ts: at(10 + i) })), local: true };
@@ -164,6 +164,12 @@ assert.deepEqual(readLabels('[{"n":1,"question":"which clacks is down?","cause":
 assert.deepEqual(readLabels('[{"n":1,"question":"who robbed the Mint?","cause":"fell-short"}]', [{ ...chain, id: "y", ts: at(1), ask: { kit: "clacks" } }], { clacks: "towers" }).map((l) => [l.cause, l.to]), [["fell-short", "clacks"]], "an answer that fell short is the kit's that gave it");
 assert.deepEqual(shares({ code: 1800, git: 500, web: 5, quiet: 0 }, 400), { web: 5, git: 85, code: 310 }, "no kit takes the whole run");
 assert.deepEqual(shares({ code: 1800, git: 500 }, 10), { git: 10, code: 0 });
+// Kits are labelled side by side: each labeller here waits until the other kit's has started.
+const pair = path.join(tmp, "pair.mjs");
+fs.writeFileSync(pair, `import fs from "node:fs"; let t=""; process.stdin.on("data",(d)=>t+=d).on("end",()=>{ const kit=/kit named "(\\w+)"/.exec(t)[1]; fs.writeFileSync(${JSON.stringify(tmp)}+"/started-"+kit,""); const other=${JSON.stringify(tmp)}+"/started-"+(kit==="bakers"?"butchers":"bakers"); const n=(t.match(/^\\{"n":/gm)||[]).length; const look=setInterval(()=>{ if(!fs.existsSync(other)) return; clearInterval(look); console.log(JSON.stringify(Array.from({length:n},(_, i)=>({n:i+1,question:"own work",cause:"own-output"})))); },20); });`);
+const trades = { chains: ["bakers", "butchers", "butchers"].map((kit, i) => ({ ...chain, id: `t${i}`, kit, ts: at(10 + i) })), local: true };
+const both = await labelKits({ bakers: 1, butchers: 2, quiet: 0 }, 400, { scanned: trades, command: [process.execPath, pair], join: { provider: null } });
+assert.deepEqual(both.map((r) => [r.kit, r.labelled, r.errors]).sort(), [["bakers", 1, []], ["butchers", 2, []]]);
 assert.throws(() => readLabels("sorry", []), /no list/);
 assert.match(promptFor("tolls", [{ ...chain, says: ["Read the rota"] }], ["Where is the toll booth?"]), /Known questions:\n- Where is the toll booth\?/);
 
