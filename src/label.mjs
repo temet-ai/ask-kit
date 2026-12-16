@@ -124,3 +124,19 @@ export async function labelKit(kit, { scanned, max = 200, config = loadConfig({ 
   }
   return out;
 }
+
+/** Label up to `max` chains across kits, `atOnce` kits side by side and the longest first; one kit's batches stay in order, as each reads the questions of the one before. `waiting` is {kit: chains waiting}. */
+export async function labelKits(waiting, max, { atOnce = 5, ...options } = {}) {
+  const todo = Object.entries(shares(waiting, max)).filter(([, n]) => n).sort((a, b) => b[1] - a[1]);
+  const rows = [];
+  let refused = false; // the model is not answering: start no other kit
+  await Promise.all(Array.from({ length: atOnce }, async () => {
+    while (todo.length && !refused) {
+      const [k, n] = todo.shift();
+      const r = await labelKit(k, { ...options, max: n });
+      rows.push(r);
+      if (r.errors.length >= 2) refused = true;
+    }
+  }));
+  return rows;
+}
