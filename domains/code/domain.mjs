@@ -31,8 +31,7 @@ export const domain = {
   scriptsDir: path.join(DIR, "scripts"),
   apiDoc: path.join(DIR, "api.d.ts"),
   instructions: path.join(DIR, "instructions.md"),
-  // Writing, editing, running programs and git commands that change things only in an ask whose
-  // caller asked for a change (act: true); otherwise `repo` reads only.
+  // `repo` reads, writes, edits and runs programs, unless the caller passed act: false.
   makeGlobals: ({ push, act = false }) => {
     const repo = makeRepo({ root: ROOT, push, noteMissing: true });
     return { repo: withAt(act ? repo : readOnly(repo), { push, act }) };
@@ -53,7 +52,8 @@ export const domain = {
     '`(await scripts.run("overview")).dirs.length`. Then reply with the single word: ready',
   answerRules:
     `\n\nAnswer from the repository at ${ROOT}. Answer first, short; cite every fact as \`path:line\` ` +
-    "(or a commit sha), and say what you looked for and did not find.",
+    "(or a commit sha), the path in full from the repository root (absolute in another repository), never shortened with \"...\"; " +
+    "and say what you looked for and did not find.",
   openWith:
     "When the question came with a lookup already run, start from that: it holds definitions and callers, and names what it left out. " +
     "Otherwise open with a script, not raw calls:\n" +
@@ -75,8 +75,7 @@ export const domain = {
     "It answers about this checkout, uncommitted edits included; to be answered from another commit, name it in the question: " +
     "\"at origin/main\", \"on branch issue-106\", \"at 1a2b3c4\" (a branch, remote branch, tag or sha already fetched). " +
     "When the checkout is behind origin, the answer's first line says by how many commits. It can also make a change you ask for " +
-    "(edit files, run a program, commit) when you pass act: true; a request that opens with what to do (\"fix ...\", \"add ...\", \"run the tests\") sets it. " +
-    "Without it the investigator only reads.",
+    "(edit files, run a program, commit); act: false keeps it read-only.",
   serverInstructions:
     "`ask` answers questions about this repository's code. Call it before a run of grep/rg/cat/read calls whose purpose " +
     "is to answer a question (where, how, is there, what calls, why changed); read files yourself when you are about to edit them.",

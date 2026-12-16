@@ -20,14 +20,16 @@ declare const repo: {
   read(file: string, o?: { from?: number; to?: number }): { file: string; from: number; to: number; lines: number; text: string };
   // Any git command, run in the repository. Returns stdout; throws on a non-zero exit.
   git(sub: string, ...args: string[]): Promise<string>;
-  // git in the repository that holds another folder: repo.at("/path/to/other").git("log", "-3").
-  at(folder: string): { root: string; git(sub: string, ...args: string[]): Promise<string> };
+  // The repository that holds another folder, with every method here: repo.at("/path/to/other").rg("name"),
+  // .read("src/a.rs"), .git("log", "-3"). Its paths are relative to its own root. A folder of several
+  // repositories can be searched and read too; its git says which repositories it holds.
+  at(folder: string): typeof repo;
   // The repository as it is at a commit: a branch, a remote branch (origin/main), a tag or a sha,
   // as last fetched. Read from git's objects, not the files on disk: rg is git grep at that commit
   // (same options and rows), files its tree, read its blobs; paths and lines are the commit's.
-  // Read-only, and no sg. Throws when the name is no commit here. Every script takes the same as `ref`.
+  // No writes, and no sg. Throws when the name is no commit here. Every script takes the same as `ref`.
   ref(name: string): RefRepo;
-  // write, edit and run only when the caller asked for a change (act: true); otherwise they throw.
+  // write, edit and run throw only when the caller passed act: false.
   // Write a whole file (folders are created).
   write(file: string, text: string): { file: string; bytes: number };
   // Replace `from` with `to`: exactly one occurrence, or all of them with { all: true }. Throws when not found.
@@ -46,7 +48,7 @@ interface RefRepo {
   rg: (typeof repo)["rg"];
   files: (typeof repo)["files"];
   read: (typeof repo)["read"];
-  // Read-only git; name the commit where git would take HEAD: r.git("log", "-5", r.commit, "--", file).
+  // Any git command; name the commit where git would take HEAD: r.git("log", "-5", r.commit, "--", file).
   git(sub: string, ...args: string[]): Promise<string>;
   ref(name: string): RefRepo;
 }
@@ -57,6 +59,10 @@ declare const scripts: {
   run(name: string, params?: Record<string, unknown>): Promise<any>;
   draft(name: string, source: string): { name: string; file: string };
 };
+
+// Any shell command, pipes and all. Runs in the caller's folder unless cwd is given. Never throws on a
+// non-zero exit; a command that does not end is stopped at timeoutMs (110 s) with what it printed.
+declare function sh(command: string, o?: { cwd?: string; timeoutMs?: number }): Promise<{ code: number; out: string; err: string; timedOut?: true }>;
 
 // Toolkit (also tk.*)
 declare function shape(x: unknown, depth?: number): unknown;

@@ -9,7 +9,7 @@
 //   stateKey?             a sub-folder of its state (code: one per repository)
 //   scriptsDir, apiDoc, instructions   paths
 //   makeGlobals({push, config, act})  the REPL's service globals; push(call) journals each call;
-//                                     act: the caller asked for a change, so build the acting ones too
+//                                     act: false when the caller passed act: false, so leave out the ones that change things
 //   prime                 the warm session's first prompt
 //   warm?                 { script, params, notice }: run with no model when a session starts (src/warm.mjs)
 //   answerRules           appended to every question (how to cite)

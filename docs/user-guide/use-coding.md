@@ -1,6 +1,6 @@
 # Write code with it
 
-`ask` only reads. Use it to get your agent the context for a change before it writes code. The
+Use `ask` to get your agent the context for a change before it writes code. The
 agent's context gets the answers and none of what was read to find them.
 
 ## Ask three questions before a change

@@ -265,10 +265,8 @@ const until = async (fn, ms = 10_000) => {
 {
   const { fake, env } = await setUp("sendoff", [{ delayMs: 600, answer: ANSWER }], { taskAfterSeconds: 30 });
   const c = modernClient(env);
-  const t0 = Date.now();
   const { result: task } = await c.ask({ question: "who is on duty at Cable Street?", wait: false });
-  assert.equal(task.resultType, "task");
-  assert.ok(Date.now() - t0 < 600, "the task came back before the ask ended");
+  assert.equal(task.resultType, "task", "only wait: false gives a task here: the delay is 30 s");
   const done = await until(async () => {
     const r = (await c.request("tasks/get", { taskId: task.taskId })).result;
     return r.status === "working" ? null : r;

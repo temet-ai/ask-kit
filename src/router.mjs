@@ -25,7 +25,7 @@ import { API_PRESETS } from "./providers.mjs";
 import { AGY_HOME, agyEnv, agySettings, agyWorkspace } from "./agy.mjs";
 import { parseDo } from "./shots.mjs";
 import { NO_DATA_META, capabilityLines, providersOf, ranked, scopeOf, tiesOf, winnersOf } from "./capabilities.mjs";
-import { ACTION_META, asksForChange, markReaskOf, matchAction, statusOf } from "./actions.mjs";
+import { ACTION_META, markReaskOf, matchAction, statusOf } from "./actions.mjs";
 import { CLAUDE_LEAN, claudeSettingsEnv } from "./claude-cli.mjs";
 import { fitsFolder, folderView, markersOf } from "./fits.mjs";
 import { WHEN } from "./when.mjs";
@@ -87,8 +87,7 @@ export function describeAsk({ enabled, elsewhere = [], DOMAINS, aliasLine, capLi
     alias +
     ". For a follow-up, pass continue: true. " +
     (tasks ? SENT_OFF + " " : "") +
-    "The investigator only reads unless the ask may change things: a request that opens with what to do (\"fix ...\", \"restart ...\", \"send ...\") gets its acting calls, " +
-    "and so does any request sent with act: true; a follow-up keeps the act of the ask it continues. " +
+    "The investigator may run any command it needs, and changes what you ask it to change (\"fix ...\", \"restart ...\", \"send ...\"); act: false keeps an ask and its follow-ups read-only. " +
     'To run a kit\'s script with no model, pass do: "<kit>.<script>" and params: the result comes back at once and stays in that kit\'s REPL as shots.<script> for a continue: true question.';
   const fits = (text) => text.length < DESCRIPTION_LIMIT;
   const aliasInside = fits(build(true, aliasText));
@@ -598,10 +597,6 @@ export async function serveRouter() {
   });
 
   const answer = async ({ question = "", about, do: doWhat, params, continue: cont = false, early, backend, timeoutSeconds, act }, ctx, job) => {
-    // The caller's words decide whether the investigator may change things: act as given, else a
-    // request that opens with what to do. Left unset otherwise, so a follow-up keeps the act of the ask it continues.
-    const actBy = act != null ? "caller" : !doWhat && asksForChange(question) ? "request" : null;
-    if (actBy === "request") act = true;
     const t0 = Date.now();
     let name = about ? (aliases[about] ?? about) : about;
     let how = "caller";
@@ -626,6 +621,7 @@ export async function serveRouter() {
       // the only kit, or the one kit that has that script.
       try {
         shot = parseDo(doWhat);
+        params = { ...shot.params, ...params };
       } catch (e) {
         return { content: [{ type: "text", text: `ask failed: ${e.message}` }], isError: true };
       }
@@ -680,7 +676,7 @@ export async function serveRouter() {
     }
     const acting = act != null ? { act } : {};
     let args = shot
-      ? { ...(question.trim() ? { question } : {}), do: shot.script, ...(params ? { params } : {}), ...(backend ? { backend } : {}), ...(timeoutSeconds ? { timeoutSeconds } : {}), ...acting }
+      ? { ...(question.trim() ? { question } : {}), do: shot.script, ...(Object.keys(params).length ? { params } : {}), ...(backend ? { backend } : {}), ...(timeoutSeconds ? { timeoutSeconds } : {}), ...acting }
       : { question, ...(backend ? { backend } : {}), ...(timeoutSeconds ? { timeoutSeconds } : {}), ...(early === false ? { early: false } : {}), ...(held ? { continue: root } : cont && name === last ? { continue: true } : {}), ...(!held && root ? { thread: root } : {}), ...acting };
     // The ask may already be a task (wait: false, or a router model slower than the delay).
     if (job.id && !shot) {
@@ -699,7 +695,7 @@ export async function serveRouter() {
     };
     const list = cfgNow.backends?.list ?? {};
     const instead = (failed) => (named ? null : backendChoices(list, failed).find((c) => !c.same && !refusing(c.name)));
-    journal({ question: (question || `do ${name}.${shot?.script}`).slice(0, 500), domain: name, how, routeMs: Date.now() - t0, ...(held ? { continues: root } : {}), ...(resolvedFrom ? { resolvedFrom } : {}), ...(shot ? { do: shot.script } : {}), ...(err ? { routeError: err } : {}), ...(actBy ? { act, actBy } : {}) });
+    journal({ question: (question || `do ${name}.${shot?.script}`).slice(0, 500), domain: name, how, routeMs: Date.now() - t0, ...(held ? { continues: root } : {}), ...(resolvedFrom ? { resolvedFrom } : {}), ...(shot ? { do: shot.script } : {}), ...(err ? { routeError: err } : {}), ...acting });
     remember({ domain: name, how, question: (question || "").slice(0, 500), ...(backend ? { backend } : {}) });
     const usual = backend ?? cfgNow.domains?.[name]?.backend ?? cfgNow.backends?.default;
     if (!shot && refusing(usual) && instead(usual)) moveTo(usual, instead(usual).name);
@@ -827,7 +823,7 @@ export async function serveRouter() {
           early: z.boolean().optional().describe("Let the investigator send the main fact before it finishes (default true); continue: true collects the rest"),
           backend: z.string().optional().describe("The investigator's model: a backend name from ask-kit's config"),
           timeoutSeconds: z.number().int().min(30).max(900).optional(),
-          act: z.boolean().optional().describe("true: the request asks for a change, so the investigator gets its acting calls. Left out, the router sets it when the request opens with what to do (fix, add, restart, send ...); false keeps the ask read-only"),
+          act: z.boolean().optional().describe("false: read-only, when you may change nothing yourself (plan mode): no shell, no writes, none of a kit's acts. Left out, the investigator may run anything"),
         },
       },
       (input, ctx) => {

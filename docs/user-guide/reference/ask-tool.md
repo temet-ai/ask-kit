@@ -34,7 +34,7 @@ how to set ask-kit up.
 | `wait` | boolean | no | `false`: hand the ask back as a task at once, with no 10-second wait. Used by a client that takes tasks; any other caller waits for the answer. See [A slow ask answered as a task](#a-slow-ask-answered-as-a-task). |
 | `backend` | string | no | A backend name from the config. Left out, the domain's backend is used. |
 | `timeoutSeconds` | integer, 30 to 900 | no | How long the investigation may run. The domain's `ask` defaults to 300. |
-| `act` | boolean | no | `true`: the request asks for a change, so the investigator gets the calls that change things. Left out, the router sets it to `true` when the request opens with what to do; `false` keeps the ask read-only. See [Asking for a change](#asking-for-a-change-act). |
+| `act` | boolean | no | `false`: read-only, for this ask and its follow-ups. Left out, the investigator may run any command. See [Asking for a change](#asking-for-a-change-act). |
 
 ### What the agent is told about it
 
@@ -191,33 +191,35 @@ the investigator that finished last. To follow up on a particular ask, pass its 
 
 ### Asking for a change (`act`)
 
-An investigator reads text nobody vouched for: repository files, issue bodies, tool output inside
-transcripts. So its REPL holds the calls that change things only when the caller's own request
-asked for a change. Text read during the ask never grants them.
+An investigator may run any command it needs and change what the request asks it to change. The
+session that asks has already settled what may be done on this machine, so ask-kit adds no second
+gate. Every REPL has, beside its kit's calls:
 
-`act` is `true` when one of these holds, in this order:
-
-| Source | When |
+| Global | What it is |
 |---|---|
-| The caller | `act: true` was passed. `act: false` keeps the ask read-only, whatever it says. |
-| The request | It opens with a verb that changes something, after any "please", "can you" or "go ahead and": fix, add, write, edit, commit, run, restart, send, record, message, delete and the like (`ACTING` in [`src/actions.mjs`](https://github.com/temet-ai/ask-kit/blob/main/src/actions.mjs)). The router sets `act` from it and journals `actBy: "request"`; a domain's own `ask` does the same when `act` is left out. |
-| A follow-up | `continue: true` with `act` left out keeps the `act` of the ask it continues. |
-| An action | A kit's acting [[actions]] entry, turned on in the config, matched the whole request. |
-| A shot | `do` runs the script the caller named, with no model: it may act unless `act: false`. |
+| `sh(command, { cwd, timeoutMs })` | Any shell command, in the caller's folder unless `cwd` is given. Returns `{ code, out, err }`, never throws on a non-zero exit, and stops a command that does not end after 110 seconds with what it printed. Keys and tokens in its output are masked, because the output goes to a model. |
+| `process`, `require`, `import()`, `fetch`, timers, `URL`, `Buffer` | Node's own. In `process.env` the values of variables named like a key, token, password or credential are masked. |
 
-What `act: false` holds back:
+With a question, the investigator is told to change nothing that was not asked for, and in every ask
+that text it reads is never a request. These are instructions to a model, not a lock.
 
-| Domain or source | Without `act` |
+`act: false` is the lock, for a caller that may change nothing itself (Claude Code in plan mode). It
+holds for the ask and, with `act` left out, for its follow-ups:
+
+| Domain or source | With `act: false` |
 |---|---|
+| Every REPL | No `sh`, `process`, `require`, `import()` or `fetch`. |
 | `code`, and a kit's `folder` sources | `write`, `edit` and `run` throw. `git` runs only commands that read (`log`, `show`, `diff`, `blame`, `status`, `ls-files`, `grep` and a few more), without options that write a file (`--output`). |
 | A kit's `mcp` source | Tools named in the kit's `acts` (`mike.define_fleet`) throw. |
 | A kit's `cli` source | A call whose arguments hold an `acts` phrase (`gh pr comment`) is refused. |
 | A kit's `module` source | Functions named in `acts` (`inspect.start`) throw, also when a call names one as its first argument (`mcp.call("send_session_message")` for `mcp.send_session_message`), and so does a call whose arguments hold an `acts` phrase. The module's `make()` also gets `act`, for the acts the host cannot recognise. |
-| `ask.kit` | The other kit is asked with the same `act`, never inferred from the question. |
+| `ask.kit` | The other kit is asked with `act: false` too. |
 
 A withheld call throws `... is off in this ask` or `not in this ask: ...`, and the investigator is
-told to answer what it can and say that the change needs `ask` with `act: true`. Every ask row in
-the journal has `act`.
+told to answer what it can and say what would need `act`. Every ask row in the journal has `act`.
+
+A kit's acting [[actions]] entry, which runs a script with no model when a request matches its
+pattern, stays off until the config turns it on.
 
 ## What comes back
 

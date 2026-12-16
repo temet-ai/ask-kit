@@ -17,6 +17,7 @@ import vm from "node:vm";
 import { pathToFileURL } from "node:url";
 import { rewriteCell } from "./core/rewrite.mjs";
 import { toolkit } from "./core/toolkit.mjs";
+import { BASICS, full } from "./core/shell.mjs";
 import { buildChains, classify, lookupsOf, shapeOf } from "./gaps.mjs";
 
 // The one lookup-chain builder, for kits whose data holds tool calls (mike).
@@ -66,13 +67,13 @@ const snapshotPath = (id) => path.join(STATE_DIR, `${slug(id)}.snapshot`);
 
 let cellCalls = [];
 let cellScripts = [];
-// Whether this investigator may change things: set by `ask` (ASK_KIT_ACT=1) only when the caller's
-// own request asked for a change. Without it the domain builds its globals read-only.
+// Whether this investigator may run and change things: `ask` sets ASK_KIT_ACT=1 unless its caller
+// passed act: false. Without it the domain builds its globals read-only and there is no shell.
 const ACT = INNER && process.env.ASK_KIT_ACT === "1";
 const GLOBALS = DOMAIN.makeGlobals({ push: (c) => cellCalls.push(c), config: CONFIG, act: ACT });
 
 // ask.kit(name, question, { continue }): another kit's investigator answers; depth 1, journaled as a
-// call. It asks with this ask's act, so a read-only ask cannot reach a kit's acting calls through another kit.
+// call. It asks with this ask's act, so act: false holds through another kit too.
 const askKit = makeAskKit({ config: CONFIG, from: DOMAIN_NAME, session: CALLER ?? SESSION, push: (c) => cellCalls.push(c), act: ACT });
 for (const sig of ["exit"]) process.on(sig, () => void askKit.close());
 
@@ -199,6 +200,8 @@ function newContext() {
     tk: toolkit,
     ...toolkit,
     ...(FULL_OUTPUT_DIR ? { fullOutput } : {}),
+    ...BASICS,
+    ...(ACT ? full({ push: (c) => cellCalls.push(c), root: path.join(ROOT, "package.json") }) : {}),
     console: { log: sink("log"), info: sink("info"), warn: sink("warn"), error: sink("error") },
   });
   baseline = new Set(Object.getOwnPropertyNames(vm.runInContext("globalThis", context)));
@@ -357,7 +360,7 @@ async function runCell(code, maxChars, timeoutSeconds) {
     // would block this process, so the race below could never fire; vm stops it and the context stays usable.
     let promise;
     try {
-      promise = vm.runInContext(rewritten.script, context, { filename: "cell.js", timeout: timeoutSeconds * 1000 });
+      promise = vm.runInContext(rewritten.script, context, { filename: "cell.js", timeout: timeoutSeconds * 1000, ...(ACT ? { importModuleDynamically: vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER } : {}) });
     } catch (e) {
       if (e?.code === "ERR_SCRIPT_EXECUTION_TIMEOUT") throw new Error(`cell timed out after ${timeoutSeconds}s of synchronous work (a loop that never ends, or one that never yields). The REPL is still usable; fix the loop, or do the work in smaller steps.`);
       throw e;
@@ -479,7 +482,7 @@ replTool(
     description:
       "Run JavaScript in this session's persistent REPL. Top-level await works. Top-level const/let/var/function/class become session globals that later cells see. " +
       "The last expression's value is returned (strings as-is, other values as JSON), clipped to maxChars with the whole value's shape. " +
-      "Globals: `scripts` (run/list/show/draft ready-made investigations), the domain's own globals, and toolkit helpers (shape, pick, table, top, groupBy, countBy, sumBy, since). " +
+      "Globals: `scripts` (run/list/show/draft ready-made investigations), the domain's own globals, `sh` (any shell command), and toolkit helpers (shape, pick, table, top, groupBy, countBy, sumBy, since). " +
       "Every character returned stays in the conversation, so return the answer, not the data: keep data in variables. Call `help` for the scripts and the typed API.",
     inputSchema: {
       code: z.string().describe("JavaScript to run"),

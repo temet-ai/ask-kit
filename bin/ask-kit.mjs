@@ -8,7 +8,7 @@
 //   ask-kit questions            the setup questions and suggested answers, as JSON (for an agent)
 //   ask-kit apply <file|-> [--dry-run]   apply answers (JSON) from an agent or a file
 //   ask-kit doctor               check the config: sources, backends, tools
-//   ask-kit ask "<question>" [--domain d] [--backend b] [--continue] [--act|--no-act]   ask from the shell (--act: it may change things)
+//   ask-kit ask "<question>" [--domain d] [--backend b] [--continue] [--act|--no-act]   ask from the shell (--no-act: read-only)
 //   ask-kit run <kit> <script> [key=value ...]   run a kit script with no model (a shot)
 //   ask-kit report [--kit name] [--real] [--since 7d|<date>|<git sha or ref>]  flagged asks, result reviews and repeated work
 //   ask-kit improve [kit] [--since 30d] [--json] [--record file]   per-kit review queue, brief or completion record

@@ -13,14 +13,14 @@ export const ERROR_META = "ask-kit/error";
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 
-/** "status" or "github.status" → { kit, script }; kit is null when not given. */
+/** "status", "github.status" or "terraform.inputs path=roots/aws" → { kit, script, params }; kit is null when not given. */
 export function parseDo(value) {
-  const s = String(value ?? "").trim();
+  const [s = "", ...words] = String(value ?? "").trim().split(/\s+/);
   const i = s.lastIndexOf(".");
   const kit = i > 0 ? s.slice(0, i) : null;
   const script = i > 0 ? s.slice(i + 1) : s;
-  if (!NAME.test(script) || (kit !== null && !NAME.test(kit))) throw new Error(`do: "<script>" or "<kit>.<script>" (got ${JSON.stringify(s)})`);
-  return { kit, script };
+  if (!NAME.test(script) || (kit !== null && !NAME.test(kit))) throw new Error(`do: "<script>" or "<kit>.<script>" (got ${JSON.stringify(String(value ?? ""))})`);
+  return { kit, script, params: parseParams(words) };
 }
 
 /** `key=value` words from a shell into params; a value that parses as JSON (numbers, true, [..]) is taken as JSON. */

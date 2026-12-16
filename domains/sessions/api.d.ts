@@ -65,6 +65,9 @@ declare const scripts: {
 };
 
 // Toolkit (also tk.*)
+// Any shell command, pipes and all. Runs in the caller's folder unless cwd is given. Never throws on a
+// non-zero exit; a command that does not end is stopped at timeoutMs (110 s) with what it printed.
+declare function sh(command: string, o?: { cwd?: string; timeoutMs?: number }): Promise<{ code: number; out: string; err: string; timedOut?: true }>;
 declare function shape(x: unknown, depth?: number): unknown;
 declare function pick<T>(rows: T | T[], ...keys: string[]): any;
 declare function table(rows: object[], cols?: string[], o?: { width?: number }): string;

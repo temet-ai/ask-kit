@@ -86,7 +86,7 @@ this table is complete for the code on `main`, with the file that reads each one
 | `scriptsDir` | `server.mjs` | Folder of scripts. |
 | `apiDoc` | `server.mjs` (`helpText`) | Path of the typed API. `help` returns it after the script list. |
 | `instructions` | `ask.mjs`, `server.mjs` | Path of the system prompt. |
-| `makeGlobals({push, config, act})` | `server.mjs` | Returns the REPL's service globals. `push(call)` records a call in the cell's journal entry. `config` is the parsed `config.json`. `act` is true only when the caller asked for a change: build the globals that change things only then (`code` wraps `repo` in `readOnly`). |
+| `makeGlobals({push, config, act})` | `server.mjs` | Returns the REPL's service globals. `push(call)` records a call in the cell's journal entry. `config` is the parsed `config.json`. `act` is false only when the caller passed `act: false`: leave out the globals that change things then (`code` wraps `repo` in `readOnly`). |
 | `beforeCell(globals)` | `server.mjs` (`runCell`) | Optional. Runs before every cell. Neither built-in domain defines it. |
 | `prime` | `ask.mjs` | First prompt of the warm session. |
 | `warm` | `src/warm.mjs` | Optional. `{ script, params, notice }`: a script run with no model when a session starts (the plugin's async SessionStart hook) and by `ask-kit warm`. `code` sets `{ script: "map", params: { warm: true } }`, which builds the code map. A kit sets it with `[warm]` in its manifest. |
@@ -126,7 +126,7 @@ repository. `childEnv` passes the result on as `ASK_KIT_CODE_ROOT`.
 - `sg(pattern, opts)` runs ast-grep for structural search and throws a clear error when ast-grep is not installed.
 - `git(sub, ...args)` runs any git command with `--no-pager` and returns stdout; it throws on a non-zero exit.
 - `write(file, text)`, `edit(file, from, to, opts)` and `run(cmd, ...args)` write a file, replace text in one, and run any program (no shell, 120 s limit). `run` returns `{code, out, err}` and does not throw on a non-zero exit.
-- `readOnly(repo)` wraps a repository client for an ask that did not pass `act: true`: `write`, `edit` and `run` throw, and `git` runs only the subcommands in `READ_GIT` (`log`, `show`, `diff`, `blame`, `status`, `ls-files`, `ls-tree`, `rev-parse`, `rev-list`, `grep`, `shortlog`, `describe`, `cat-file`, `merge-base`, `name-rev`, `for-each-ref`, `whatchanged`) and rejects any argument matching `GIT_WRITES` (`--output`, `--open-files-in-pager`, `-O`, `--ext-diff`).
+- `readOnly(repo)` wraps a repository client for an ask sent with `act: false`: `write`, `edit` and `run` throw, and `git` runs only the subcommands in `READ_GIT` (`log`, `show`, `diff`, `blame`, `status`, `ls-files`, `ls-tree`, `rev-parse`, `rev-list`, `grep`, `shortlog`, `describe`, `cat-file`, `merge-base`, `name-rev`, `for-each-ref`, `whatchanged`) and rejects any argument matching `GIT_WRITES` (`--output`, `--open-files-in-pager`, `-O`, `--ext-diff`).
 
 `inside()` resolves every path against the real repository root and returns the path relative to
 it, or the absolute path when the result is outside the root; it does not throw. `rgPath()` from `src/platform.mjs` supplies ripgrep.

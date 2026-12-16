@@ -408,7 +408,7 @@ await fb.close();
     if (extra.aliases) for (const a of Object.keys(aliases)) assert.ok(`${tool.description}${about.description}`.includes(`"${a}" for precinct01`), `${a} is listed`);
     assert.equal(tool._meta["anthropic/alwaysLoad"], true);
     assert.equal(tool._meta["anthropic/maxResultSizeChars"], 500_000);
-    for (const words of [/A cheap investigator does the digging/, /pass continue: true/, /only reads unless the ask may change things/, /shots\.<script> for a continue: true question\.$/]) assert.match(tool.description, words);
+    for (const words of [/A cheap investigator does the digging/, /pass continue: true/, /may run any command it needs, and changes what you ask it to change/, /shots\.<script> for a continue: true question\.$/]) assert.match(tool.description, words);
   }
   // The line: parentheses off, cut after a whole item, and a list cut to a few words goes with it.
   assert.equal(lineOf("the Watch's rota: who is on duty, and where"), "the Watch's rota: who is on duty, and where");

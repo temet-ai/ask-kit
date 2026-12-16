@@ -2,6 +2,7 @@
 // with execFile (no shell) in the repository. Relative paths resolve against the repository root.
 import { execFile, execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { rgPath } from "../../src/platform.mjs";
 import { resolveRef } from "./refs.mjs";
@@ -35,7 +36,7 @@ function exec(cmd, args, { cwd, maxBuffer = 32 << 20, timeoutMs = 60_000, partia
 // "all files", so it is left out.
 const globsOf = (glob) => [].concat(glob ?? []).filter((g) => g && !/^(\.\/)?(\*\*?\/?)+$/.test(String(g)));
 
-// What a repository client keeps in an ask that did not ask for a change (act: true): searches,
+// What a repository client keeps in an ask sent with act: false: searches,
 // reads and the git commands that only read. write, edit and run throw, and say so.
 export const READ_GIT = new Set(["log", "show", "diff", "blame", "status", "ls-files", "ls-tree", "rev-parse", "rev-list", "grep", "shortlog", "describe", "cat-file", "merge-base", "name-rev", "for-each-ref", "whatchanged"]);
 // Options of those commands that write a file or start another program.
@@ -43,8 +44,8 @@ const GIT_WRITES = /^(--output|--open-files-in-pager|-O|--ext-diff)/;
 
 /** The message an acting call gives in a read-only ask. */
 export const offInThisAsk = (what) =>
-  `${what} is off in this ask: the caller did not ask for a change (act: true), so nothing was changed. ` +
-  "Answer what you can, and say that the change needs `ask` with act: true. Do not look for another way to make it.";
+  `${what} is off in this ask: the caller passed act: false, so nothing was changed. ` +
+  "Answer what you can, and say that it needs `ask` without act: false. Do not look for another way to make it.";
 
 // What a read-only ask reached for with run (ls, wc -l, pwd, a script that parses a file) and has without it.
 const readInstead = (r) =>
@@ -88,8 +89,9 @@ export function gitTop(dir) {
 export const reposIn = (dir) => fs.readdirSync(dir).filter((d) => fs.existsSync(path.join(dir, d, ".git"))).slice(0, 40);
 
 /**
- * `repo.at(folder)`: git in another repository, the one that holds `folder` (searches and reads take
- * its absolute paths as they are). {root, git}, with the same git commands as `repo` has.
+ * `repo.at(folder)`: the repository that holds `folder`, with every method `repo` has, its paths
+ * relative to that repository's root. A folder outside git that holds repositories (a workspace) is
+ * searched and read the same way; its `git` names them.
  */
 export function withAt(repo, { push, act }) {
   const refs = new Map();
@@ -97,18 +99,22 @@ export function withAt(repo, { push, act }) {
     ...repo,
     // The repository as it is at a commit: repo.ref("origin/main"). Read-only; one client per commit.
     ref(name) {
-      const r = makeRefRepo({ root: repo.root, ref: name, push });
+      const r = makeRefRepo({ root: repo.root, ref: name, push, act });
       if (!refs.has(r.commit)) refs.set(r.commit, r);
       if (refs.size > 8) refs.delete(refs.keys().next().value);
       return refs.get(r.commit);
     },
     at(folder) {
-      const dir = path.resolve(repo.root, folder);
-      const top = fs.existsSync(dir) ? gitTop(fs.statSync(dir).isDirectory() ? dir : path.dirname(dir)) : null;
-      if (!top) throw new Error(`repo.at: ${dir} is not in a git repository`);
-      const other = makeRepo({ root: top, push });
-      const { root, git } = act ? other : readOnly(other, "repo.at(folder)");
-      return { root, git };
+      const p = path.resolve(repo.root, String(folder).replace(/^~(?=\/|$)/, os.homedir()));
+      if (!fs.existsSync(p)) throw new Error(`repo.at: no such folder: ${p}`);
+      const dir = fs.statSync(p).isDirectory() ? p : path.dirname(p);
+      const top = gitTop(dir);
+      const other = makeRepo({ root: top ?? dir, push, noteMissing: true });
+      const open = withAt(act ? other : readOnly(other, "repo.at(folder)"), { push, act });
+      if (top) return open;
+      const held = reposIn(dir);
+      const why = `${dir} is not in a git repository` + (held.length ? `; it holds ${held.length}: ${held.map((r) => path.join(dir, r)).join(", ")}. Use repo.at on one of those` : "");
+      return { ...open, git: () => Promise.reject(new Error(`repo.at: ${why}`)), ref: () => { throw new Error(`repo.at: ${why}`); } };
     },
   };
 }
@@ -337,7 +343,7 @@ const deep = (g) => (String(g).includes("/") ? String(g).replace(/^\//, "") : `*
  * rg is git grep at that commit, files its tree, read its blobs. Nothing can be changed, and sg
  * (ast-grep reads files on disk) is not offered. Paths outside the repository are read from disk.
  */
-export function makeRefRepo({ root, ref, push, noteMissing = true }) {
+export function makeRefRepo({ root, ref, push, noteMissing = true, act = true }) {
   const at = resolveRef(root, ref);
   if (!at) throw new Error(`repo.ref: ${JSON.stringify(String(ref))} names no commit in this repository (a branch, a remote branch such as origin/main, a tag or a sha; a remote branch is there only once it has been fetched)`);
   if (!at.tree) throw new Error(`repo.ref: ${at.prefix} did not exist at ${at.name} (commit ${at.short})`);
@@ -499,16 +505,13 @@ export function makeRefRepo({ root, ref, push, noteMissing = true }) {
       return { file: rel, from, to, lines: lines.length, text: out };
     },
 
-    /** git, read-only, in the repository. Name the commit (`.commit`) where git would take HEAD: git("log", r.commit, "--", file). */
+    /** git in the repository. Name the commit (`.commit`) where git would take HEAD: git("log", r.commit, "--", file). */
     git(sub, ...args) {
-      if (!READ_GIT.has(String(sub))) return Promise.reject(new Error(`${name}.git("${sub}"): only git commands that read run at a commit: ${[...READ_GIT].join(", ")}.`));
-      const bad = args.map(String).find((a) => GIT_WRITES.test(a));
-      if (bad) return Promise.reject(new Error(`${name}.git: ${bad} is not offered`));
-      return disk.git(sub, ...args);
+      return (act ? disk : readOnly(disk, name)).git(sub, ...args);
     },
 
     /** Another commit of the same repository. */
-    ref: (other) => makeRefRepo({ root: ROOT, ref: other, push, noteMissing }),
+    ref: (other) => makeRefRepo({ root: ROOT, ref: other, push, noteMissing, act }),
 
     write: () => refuse("write"),
     edit: () => refuse("edit"),

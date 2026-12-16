@@ -196,9 +196,10 @@ gives every kit. The real kits are separate repositories under
 `temet-ai/ask-kit-<name>` on GitHub, linked into `~/.config/ask-kit/kits`. Read them for
 shape; don't edit or commit to them as part of host work.
 
-Investigators act in their domain as well as read (kits send, comment, restart). The host refuses
-only what prints a secret or never ends, and an ask gets the calls that change things only when
-its caller asked for a change (`src/actions.mjs`). Don't add a read-only mode.
+An investigator may run any command (`sh`, `src/core/shell.mjs`) and change things, because the
+session that asks has already settled what may be done. Don't add limits: no list of allowed
+commands, no fence around folders, no gate on the request's words. `act: false`, passed by the caller,
+is the only read-only mode. What `sh` prints has keys and tokens masked.
 
 ### Setup, bundle and plugin
 

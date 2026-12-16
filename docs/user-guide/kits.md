@@ -70,29 +70,31 @@ its sources, the calls that change things (`acts`) and the commands it runs at i
 
 ## Who can make a kit change something
 
-A kit's code runs as you, with no sandbox; you decide that at install from the preview. What the
-investigator does with it is a separate question, because a cheap model reads text nobody vouched
-for: files in a folder, issue bodies through the github kit, tool output inside transcripts. So
-the calls that change things are in its REPL only when the caller's own words asked for a change.
-Text the investigator reads during the ask never grants them.
+A kit's code runs as you, with no sandbox; you decide that at install from the preview. An
+investigator may then run any command and make any change the kit can, with a shell (`sh`) beside
+the kit's own calls. The session that asks has already settled what may be done on your machine, and
+ask-kit adds no second gate. The investigator is told to change only what the request asks for, and
+that text it reads (files, issue bodies, web pages) is never a request. Nothing enforces that: it is a
+cheap model reading text nobody vouched for, so enable only kits whose sources you would let an agent
+with a shell read.
 
-An ask can change things (`act`) when the caller passed `act: true`, when the request opens with
-what to do ("fix ...", "restart ...", "send ..."), when it continues an ask that could, or when an
-acting [action](#actions-that-change-something) you turned on matched it. Otherwise:
+A caller that may change nothing itself passes `act: false`. That ask, and its follow-ups, then hold
+back every change:
 
+- there is no `sh`, `require`, `process` or `import()`;
 - a `folder` source reads only: `write`, `edit` and `run` throw, and `git` runs only commands that read;
 - an `acts` entry written `<source>.<function>` (`dotfiles.edit`, `mike.define_fleet`,
   `inspect.start`) makes that function or MCP tool throw, also through a module's
   `call(name, ...)` (`mcp.call("send_session_message")`);
 - an `acts` entry written as a command (`gh pr comment`, `systemctl restart`) refuses a `cli`
   call, or a `module` function call, whose arguments hold it (`gh.run("pr", "comment", ...)`);
-- a `module` source's `make()` gets `act`, and holds back what the host cannot recognise in
-  `acts` ("any SQL the role may run"): build the acting functions only when `act` is true;
-- `ask.kit` asks the other kit with the same `act`, so a read-only ask cannot reach another kit's acting calls.
+- a `module` source's `make()` gets `act: false`, and holds back what the host cannot recognise in
+  `acts` ("any SQL the role may run");
+- `ask.kit` asks the other kit with `act: false` too.
 
-A withheld call throws `... is off in this ask` or `not in this ask: ...`. The investigator then
-says that the change needs `ask` with `act: true`, and the caller can ask again with it. The
-[`ask` reference](reference/ask-tool.md#asking-for-a-change-act) has the full rules.
+A withheld call throws `... is off in this ask` or `not in this ask: ...`, and the investigator says
+what would need `act`. The [`ask` reference](reference/ask-tool.md#asking-for-a-change-act) has the
+full rules.
 
 ## Make one
 
@@ -125,7 +127,7 @@ programs in the folder, and the host's `find`, `outline` and `tree` scripts. The
 | `cite` | How answers cite evidence |
 | `requires`, `platforms` | Programs that must be on PATH, and the systems it runs on (`linux`, `macos`, `windows`). A kit whose programs, `required` settings or folders are missing is not offered on that machine; `kit list` says why. |
 | `fits` | The folders where the `ask` tool describes the kit: a list of markers, any one of which is enough. A name or glob (`"Cargo.toml"`, `"*.tf"`, `".storybook"`) is found in the folder the agent starts in, in the folders above it up to the repository root, or up to two levels below that root (hidden folders and generated ones such as `node_modules` and `target` are skipped). A relative path (`"kit/ask-kit.toml"`) is found in the folder or above it. A folder (`"~/.config"`, `"${ANIMATOR_DIR}"`) matches when the agent starts in it or below it. `{ file = "package.json", has = '"ink"\s*:' }` matches a file whose text matches the regular expression, and `{ remote = "gitlab" }` matches a git remote's URL. Elsewhere the kit is named in one line of `about`, without its `says`, and still answers when the caller passes its name; routing is the same in every folder. With no `fits` the kit is described everywhere. `domains.<kit>.fits` in the config replaces the list (`true`: everywhere, `false`: named only). See [Where a kit is described](#where-a-kit-is-described). |
-| `acts` | What the kit can change; shown at install, and withheld from an ask that did not ask for a change. Write each as `<source>.<function>` or as the command (`gh pr comment`) so the host can hold it back. See [Who can make a kit change something](#who-can-make-a-kit-change-something). |
+| `acts` | What the kit can change; shown at install, and withheld from an ask sent with `act: false`. Write each as `<source>.<function>` or as the command (`gh pr comment`) so the host can hold it back. See [Who can make a kit change something](#who-can-make-a-kit-change-something). |
 | `reads` | The commands an agent would run by hand to read what the kit answers about, each written as the program and its words: `reads = ["mike fleet status", "mike fleet list", "tmux list-panes"]`. A call is one when it runs the program with those words in a row after it (options may come first: `kubectl get` is also `kubectl -n watch get pods`). `ask-kit gaps` counts such a call as a lookup that this kit answers; without the entry, a program the host has no rule for counts as an action. The same command in any kit's `acts` stays an action, and a program that runs other programs (`node`, `bash`, `npm`) needs its words (`npm ls`). Declare only what reads: ask-kit never runs these commands. |
 | `[[actions]]` `name`, `title`, `script`, `match`, `params`, `expect`, `acts` | A question one of `match`'s regexes matches as a whole is answered by `script` with no model; named captures fill its params, `params` gives defaults, and output that does not match `expect` goes to the model instead. An action whose script is in `acts`, or that sets `acts = true`, is off until you turn it on. See [Actions](#actions). |
 | `[[settings]]` `key`, `about`, `default`, `detect`, `secret`, `required` | A value the kit needs, with `about` saying what it is (shown by `kit list` when it is missing, in the install preview and on the kits page): from the environment, then `domains.<kit>.settings` in the config, then `detect` (a command run in the agent's folder when the kit is first used, never when the router starts), then `default`. `${KEY}` uses it in a path or command; `${KIT_DIR}` is the kit's folder. A `secret` one leaves the investigator's environment once the sources hold it. |
@@ -134,7 +136,7 @@ programs in the folder, and the host's `find`, `outline` and `tree` scripts. The
 | `[[sources]]` `kind = "folder"` | `path`, `exclude` (globs never searched or read: what the investigator reads goes to a model) |
 | `[[sources]]` `kind = "cli"` | `command`, `refuse` (argument strings refused, with why), `env`, `timeout_seconds` |
 | `[[sources]]` `kind = "mcp"` | `command` (the MCP server), `env`, `allow` (the tools it may call), `caller_args` (per tool, the argument set to the calling session, so actions are the caller's), `caller_env`, `by_name_above` (default 30). Each tool becomes a function: `mike.get_fleet({ fleet })`. A server with more than `by_name_above` allowed tools is documented by name: the API lists the tool names and `find(word)`, `describe(name)` and `call(name, args)`, and the investigator reads a signature with `describe` when it needs one. A server of 131 tools made a 145 KB API, which cost a model its pass on the bench and 12 times the price. Set `by_name_above` higher to list every signature, or lower to switch earlier. |
-| `[[sources]]` `kind = "module"` | `module` (exports `make({ settings, push, config, kitDir, cwd, act })`; `act` is true only when the caller asked for a change), `api` (its `api.d.ts`) |
+| `[[sources]]` `kind = "module"` | `module` (exports `make({ settings, push, config, kitDir, cwd, act })`; `act` is true unless the caller passed `act: false`), `api` (its `api.d.ts`) |
 | `instructions`, `scripts` | Your own instructions file and scripts folder (default `scripts/`) |
 | `skills` | A folder of Markdown playbooks (default `skills/`). A file's name is the skill's name and its first line the purpose. See [Skills and roles](#skills-and-roles). |
 | `[[roles]]` `name`, `when`, `instructions`, `patterns` | A playbook for one kind of question: `when` in plain words, `instructions` a file in the kit, `patterns` (regexes; checked when the manifest loads, not yet used to pick a role) |
@@ -416,8 +418,8 @@ The call starts the other kit's server as the router does and passes the calling
 through, so `{ continue: true }` follows up on that kit's last answer. Only one level is
 allowed: a kit started by `ask.kit` that calls `ask.kit` gets an error naming the limit. An
 unknown kit, or one that is disabled or cannot run, is refused with the list of kits that can,
-and a kit cannot ask itself. The other kit is asked with this ask's `act`: from a read-only ask
-it reads only, whatever the question says. Each call is journaled as a call of kind `ask.kit` with the target
+and a kit cannot ask itself. The other kit is asked with this ask's `act`: from an ask
+sent with `act: false` it reads only. Each call is journaled as a call of kind `ask.kit` with the target
 kit and seconds, and with the cost and backend when the answer carries a footer
 (`footer: true`); the other kit's own journal has them either way:
 
