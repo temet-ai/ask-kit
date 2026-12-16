@@ -47,6 +47,13 @@ assert.doesNotMatch(shotText, /\d+ ms, \d+ call/, "the REPL's timing note is not
 assert.equal(fake.requests.length, 0, "a shot calls no backend");
 
 // An unknown script is refused with the kit's scripts.
+// The params may be written beside the script's name, as on the command line.
+{
+  const { parseDo } = await import("../src/shots.mjs");
+  assert.deepEqual(parseDo("watch.duty post=Treacle n=3"), { kit: "watch", script: "duty", params: { post: "Treacle", n: 3 } });
+  assert.deepEqual(parseDo("duty"), { kit: null, script: "duty", params: {} });
+  for (const bad of ["", "watch.duty post", "--help"]) assert.throws(() => parseDo(bad), undefined, bad);
+}
 const bad = await client.callTool({ name: "ask", arguments: { do: "watch.nope" } });
 assert.ok(bad.isError);
 assert.match(textOf(bad), /no script "nope".*Its scripts: duty/);

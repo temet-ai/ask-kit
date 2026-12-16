@@ -62,9 +62,9 @@ their yes: `ask-kit kit install <owner/repo> --yes`. `ask-kit gallery` lists sha
    Write `says` in the words people use. Add a module when the CLI needs checks or parsing.
 3. Give the kit the actions its source needs (restart, comment, edit): investigators act in their
    domain. Name each in `acts` as `<source>.<function>` or as the command (`gh pr comment`): the
-   host withholds them unless the caller asked for a change (`act`), and a module's `make()` gets
-   `act` for the ones it cannot name that way. Refuse only output that prints secrets and commands
-   that never end.
+   host withholds them when the caller passed `act: false`, and a module's `make()` gets `act` for
+   the ones it cannot name that way. Add no other limits: no list of allowed commands, no fence
+   around folders. Every REPL has `sh` for what the kit leaves out.
 4. Two to five scripts for the questions in the bench, each with `meta` (purpose, params, returns,
    example). The host lists their examples to the investigator.
 5. `bench/questions.json`: `{"questions": [{"id", "q", "expect": [regex], "any"?: [regex]}]}`, each

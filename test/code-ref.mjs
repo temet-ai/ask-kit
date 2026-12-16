@@ -117,7 +117,7 @@ try {
   assert.match(at.read("src").text, /IS A FOLDER at origin\/main, it holds clock\.mjs, desk\.mjs, gate\.mjs, watch\.mjs/);
   assert.match(await at.git("log", "-1", "--format=%s", at.commit), /Shut the gate/);
   assert.throws(() => at.write("x.mjs", "x"), /a commit cannot be changed/);
-  await assert.rejects(at.git("commit", "-m", "x"), /only git commands that read/);
+  await assert.rejects(makeRefRepo({ root: watch, ref: "origin/main", push: () => {}, act: false }).git("commit", "-m", "x"), /off in this ask/, "act: false holds at a commit too");
   await assert.rejects(at.sg("soundAlarm($X)"), /ast-grep reads files on disk/);
   assert.throws(() => repo.ref("origin/nobody"), /names no commit in this repository/);
 
@@ -162,6 +162,7 @@ try {
   assert.match(l2, /at origin\/main \(commit [0-9a-f]{10}\), not the checkout/);
 
   // ---- the header: behind, or answered at the commit ----
+  for (const q of ["what branch is each worktree on?", "which branch has the gate?", "is the branch that Carrot pushed merged?"]) assert.deepEqual(refInQuestion(watch, q), {}, q);
   const b = behindState(watch);
   assert.deepEqual(b.behind.map((x) => [x.name, x.count]), [["origin/main", 2]]);
   const NOW = Date.now();

@@ -84,8 +84,8 @@ one question from the shell, for example
 `ask-kit ask --domain sessions "what did I work on yesterday?"`, and show the answer.
 
 Tell the user to restart their agents so they load the new `ask` tool, that a follow-up goes
-to the same investigator with `continue: true`, and that `ask` changes things (edits, runs,
-restarts) only when a request asks for it: one that opens with what to do, or sent with `act: true`.
+to the same investigator with `continue: true`, and that its investigator may run any
+command and make the changes a request asks for; `act: false` keeps an ask read-only.
 
 ## Changing it later
 

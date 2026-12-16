@@ -67,15 +67,22 @@ try {
   // A kit's folder source keeps its own errors.
   assert.throws(() => makeRepo({ root: watch, push }).read("crates/noon.rs"), /ENOENT/);
 
-  // Another repository: its git, read-only as here, and its history.
+  // Another repository: searched, read and its git run there, read-only as here, and its history.
   assert.match(await repo.at(post).git("log", "--format=%s"), /Raise the clacks/);
   await assert.rejects(repo.at(post).git("commit", "-m", "x"), /off in this ask/);
-  assert.equal(repo.at(post).write, undefined);
+  assert.throws(() => repo.at(post).write("x", "x"), /off in this ask/);
+  assert.deepEqual((await repo.at(post).rg("overhead")).map((h) => h.file), ["clacks.mjs"]);
+  assert.match(repo.at(path.join(post, "clacks.mjs")).read("clacks.mjs").text, /overhead/);
+  // A folder of repositories: searched and read, and its git names them.
+  const square = repo.at(tmp);
+  assert.ok((await square.rg("overhead")).some((h) => h.file === "post/clacks.mjs"));
+  await assert.rejects(square.git("status"), (e) => /is not in a git repository; it holds 2: .*\/post, .*\/watch\. Use repo\.at on one of those/.test(e.message));
+  assert.throws(() => repo.at(path.join(tmp, "palace")), /no such folder/);
   const raised = await history({ repo }, { term: "overhead", path: post });
   assert.equal(raised.root, post);
   assert.deepEqual(raised.commits.map((c) => c.subject), ["Raise the clacks"]);
   assert.equal((await history({ repo }, { term: "overhead", path: path.join(post, "clacks.mjs") })).commits.length, 1);
-  await assert.rejects(history({ repo }, { term: "overhead", path: path.join(tmp, "palace") }), /not in a git repository/);
+  await assert.rejects(history({ repo }, { term: "overhead", path: path.join(tmp, "palace") }), /no such folder|not in a git repository/);
 
   // Several terms in one search: which found what, and which no commit has.
   gitIn(watch)("mv", "crates/day/src/api/lantern.rs", "crates/day/src/api/moon.rs");

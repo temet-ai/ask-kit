@@ -43,6 +43,8 @@ const refNames = (root) => new Set((tryGit(root, "for-each-ref", "--format=%(ref
 const REF = "[\\w./@{}~^-]+";
 const trim = (s) => s.replace(/[.,;:!?)'"`]+$/, "");
 const SHA = /^[0-9a-f]{7,40}$/i;
+// "what branch is each on", "the branch that holds it": the word after "branch" is not its name.
+const PROSE = /^(a|an|and|any|are|as|at|be|by|can|do|does|each|for|from|had|has|have|he|how|if|in|into|is|it|its|may|names?|of|on|or|she|should|so|than|that|the|their|then|they|this|to|was|we|were|what|when|where|which|who|will|with|would|you)$/i;
 
 /**
  * The ref a question names, and how: { ref } resolved, or { unknown } when it plainly names one that
@@ -57,7 +59,7 @@ export function refInQuestion(root, question) {
   const found = [];
   const add = (index, raw, strong) => {
     const name = trim(raw);
-    if (name && name.length < 200) found.push({ index, name, strong });
+    if (name && name.length < 200 && !PROSE.test(name)) found.push({ index, name, strong });
   };
   for (const m of q.matchAll(new RegExp(`\\b(?:branch|tag)\\s+[\`'"]?(${REF})`, "gi"))) add(m.index, m[1], true);
   for (const m of q.matchAll(new RegExp(`\\bthe\\s+[\`'"]?(${REF})[\`'"]?\\s+branch\\b`, "gi"))) add(m.index, m[1], true);
@@ -151,7 +153,7 @@ export function questionContext(root, question, { now = Date.now() } = {}) {
       header: `[Answered at ${sha}${r.date ? `, ${r.date}` : ""}: that commit's files, not this checkout's.]`,
       rules:
         `\n\nThe question names ${r.name}: answer from that commit (${r.commit}), not from the checkout. ` +
-        `Use repo.ref(${JSON.stringify(r.commit)}) for rg, files, read and git (the same methods as repo, read-only), ` +
+        `Use repo.ref(${JSON.stringify(r.commit)}) for rg, files, read and git (the same methods as repo, with nothing to write), ` +
         `and pass ref: ${JSON.stringify(r.commit)} to every scripts.run. Cite paths and lines as they are at that commit.`,
     };
   }

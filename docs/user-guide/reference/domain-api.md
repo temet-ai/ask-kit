@@ -111,9 +111,8 @@ and paths in results are relative to it (absolute when outside it).
 In the `code` domain a path that does not exist does not throw in `rg`, `sg`, `files` and `read`: they
 return one row, or text, starting `NO SUCH PATH` with the nearest paths, and set `missing`.
 
-`write`, `edit` and `run` work only in an ask whose caller asked for a change (`act`, see
-[Asking for a change](ask-tool.md#asking-for-a-change-act)); otherwise they throw
-`repo.write is off in this ask: ...`.
+`write`, `edit` and `run` throw `repo.write is off in this ask: ...` only in an ask sent with
+`act: false` ([Asking for a change](ask-tool.md#asking-for-a-change-act)).
 
 ripgrep is the system's `rg` when there is one, else the copy that came with `@vscode/ripgrep`.
 Each command runs without a shell, with a 60 second timeout and 32 MB of output.

@@ -46,7 +46,7 @@ Written once per ask, whether it succeeded or not. `type` is `"ask"`.
 | `ok` | boolean | `false` when the ask failed. |
 | `continued` | boolean | A follow-up. |
 | `thread` | string | The id the router gave the ask (a task id when the ask became a task). On a follow-up sent with a task id: the id of the first ask of that conversation. |
-| `act` | boolean | The investigator had the calls that change things: the caller asked for a change. See [Asking for a change](ask-tool.md#asking-for-a-change-act). |
+| `act` | boolean | The investigator could run and change things: the caller did not pass `act: false`. See [Asking for a change](ask-tool.md#asking-for-a-change-act). |
 | `ms` | number | Duration of the ask. For the CLIs that warm a session it leaves out the warm-up. |
 | `answerChars` | number | Length of the answer text. The answer itself is not stored unless `journal.trajectories` is on. |
 | `answer` | string | Only with `journal.trajectories: true`: the answer, cut at 8,000 characters. |
@@ -151,7 +151,7 @@ Written by the router before it forwards a call.
 | `from` | On a `fallback` record: the provider that had no data. On a `down` record: the kit whose service was not answering (`domain` is the provider that got the question, or null when there was none). On a `switched` record: the backend that refused the ask; `backend` is the one asked next ([A backend that refuses the ask](ask-tool.md#a-backend-that-refuses-the-ask)). |
 | `routeMs` | Time the choice took. |
 | `routeError` | When the router model failed and the fallback decided: why, cut at 160 characters. |
-| `act`, `actBy` | When the ask was sent with `act`: its value, and `caller` (passed by the caller) or `request` (the router set it because the request opens with what to do). |
+| `act` | When the caller passed `act`: its value. |
 
 When an ask is answered with a task, the router writes a second line with only `at`, `task` (the
 task id) and `afterMs` (how long the ask had run when the call returned). A follow-up sent with a
