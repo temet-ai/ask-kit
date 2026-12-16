@@ -12,9 +12,10 @@ export const windowOf = (since) => (typeof since === "number" ? new Date(Date.no
 // `since` is the window's name everywhere else (history.grep, the instructions); it was ignored here,
 // so `since: "2026-11-28"` searched 30 days. `hours` is the older name of the same thing.
 export default async function ({ history }, { query, regex, since, hours, session, project, source, roles, max = 40 }) {
+  // The search is case-insensitive already; a leading "(?i)" (PCRE, ripgrep) is not valid in JavaScript.
   if (!query && !regex) throw new Error("grep needs `query` or `regex`");
   const window = since ?? hours ?? 24 * 30;
-  const hits = await history.grep(regex ? new RegExp(regex, "i") : query, { since: session ? undefined : window, session, project, source, roles, max });
+  const hits = await history.grep(regex ? new RegExp(String(regex).replace(/^\(\?i\)/, ""), "i") : query, { since: session ? undefined : window, session, project, source, roles, max });
   return {
     // Said in every result, so an answer that counts things knows which period it counted.
     window: session ? { session } : { since: windowOf(window) },
