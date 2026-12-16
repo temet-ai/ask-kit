@@ -52,7 +52,8 @@ export const domain = {
     '`(await scripts.run("overview")).dirs.length`. Then reply with the single word: ready',
   answerRules:
     `\n\nAnswer from the repository at ${ROOT}. Answer first, short; cite every fact as \`path:line\` ` +
-    "(or a commit sha), and say what you looked for and did not find.",
+    "(or a commit sha), the path in full from the repository root (absolute in another repository), never shortened with \"...\"; " +
+    "and say what you looked for and did not find.",
   openWith:
     "When the question came with a lookup already run, start from that: it holds definitions and callers, and names what it left out. " +
     "Otherwise open with a script, not raw calls:\n" +
