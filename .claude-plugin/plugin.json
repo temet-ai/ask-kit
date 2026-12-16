@@ -1,7 +1,7 @@
 {
   "name": "ask-kit",
   "displayName": "ask-kit",
-  "version": "0.9.15",
+  "version": "0.10.0",
   "description": "One plain-language `ask` tool: a cheap model with a REPL and scripts answers about your past sessions, your code and any kit you add, outside your agent's context.",
   "author": {
     "name": "Dawid du Toit",
@@ -62,22 +62,6 @@
               "warm"
             ],
             "async": true
-          }
-        ]
-      }
-    ],
-    "PostToolBatch": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node",
-            "args": [
-              "${CLAUDE_PLUGIN_ROOT}/bin/ask-kit.mjs",
-              "plugin",
-              "tool"
-            ],
-            "timeout": 5
           }
         ]
       }

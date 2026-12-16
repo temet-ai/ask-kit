@@ -129,16 +129,15 @@ assert.deepEqual(asksAgain.questions.map((q) => [q.question, q.dug]), [["who was
 const { storedQuestions } = await import("../src/improve.mjs");
 assert.equal(storedQuestions().get("c1").answer, "Nobby Nobbs");
 
-// What else is known of a chain: the ask before it, the nudge during it, its outcome, and findings kept elsewhere.
+// What else is known of a chain: the ask before it, its outcome, and findings kept elsewhere.
 const joined = { chains: [{ ...chain, session: "detritus", id: "j1", kit: "thieves", ts: at(6), until: at(8), afterAsk: "t1", askAt: at(4), askQuestion: "who robbed the Mint?" }, { ...chain, session: "detritus", id: "j2", kit: "thieves", ts: at(40) }] };
 write("thieves", "detritus", [{ ...ask, ts: at(7), startedAt: at(4), session: "detritus", question: "who robbed the Mint?", ms: 3000 }]);
-write("nudges", "nudges", [{ at: at(7), type: "nudge", session: "detritus", about: "thieves" }]);
 const join = { provider: "city", run: async (kit, script, params) => (script === "chain-outcomes" ? { chains: [{ chain: "j1", turnOutcome: { reaction: "corrected", unmet: "the thief" }, next: "no, who was it?", session_verdict: { outcome: "partial" } }] } : { findings: [{ id: "lesson:7", text: "ask the Guild first" }, { id: "note:9", text: "the Mint has two doors" }] }) };
 const thieves = await improvementBrief("thieves", { scanned: joined, join });
 const [j1, j2] = thieves.chains.shown;
-assert.deepEqual([j1.ask.kit, j1.ask.answeredBefore, j1.nudged.about, j1.turnOutcome.reaction, j1.sessionVerdict.outcome], ["thieves", false, "thieves", "corrected", "partial"]);
-assert.ok(!j2.ask && !j2.nudged && !j2.turnOutcome);
-assert.deepEqual([thieves.chains.askNotAnswered, thieves.chains.nudged, thieves.elsewhere.findings.length], [1, 1, 2]);
+assert.deepEqual([j1.ask.kit, j1.ask.answeredBefore, j1.turnOutcome.reaction, j1.sessionVerdict.outcome], ["thieves", false, "corrected", "partial"]);
+assert.ok(!j2.ask && !j2.turnOutcome);
+assert.deepEqual([thieves.chains.askNotAnswered, thieves.elsewhere.findings.length], [1, 2]);
 await recordImprovement("thieves", { since: thieves.since, through: thieves.through, outcome: "no-change", summary: "x", evidence: [{ finding: "lesson:7" }, { chain: "j1" }], changes: [], checks: [], questions: [{ chain: "j1", question: "who robbed the Mint?", cause: "fell-short" }, { chain: "j2", question: "x", cause: "before-edit" }] }, { scanned: joined });
 const again = await improvementBrief("thieves", { scanned: joined, join });
 assert.deepEqual([again.elsewhere.findings.map((f) => f.id), again.chains.byHand, again.questions[0].question], [["note:9"], 0, "who robbed the Mint?"]);
@@ -184,7 +183,7 @@ const synced = await syncMachines({ config: { machines: [{ host: "ankh", command
 assert.deepEqual(synced.map((m) => [m.host, m.ok]), [["ankh", true], ["pseudopolis", false]], JSON.stringify(synced));
 assert.match(synced[1].journals, /no route/);
 assert.equal(synced[0].chains, 1);
-assert.ok(fs.existsSync(path.join(STATE_ROOT, "machines", "ankh", "nudges", "nudges.jsonl")), "nudges come too");
+assert.equal(fs.existsSync(path.join(STATE_ROOT, "machines", "ankh", "nudges")), false, "what the removed lookup hook left behind stays there");
 const { scanAll, report: gapsReport } = await import("../src/gaps.mjs");
 const everywhere = await scanAll({ since: "1d" });
 assert.deepEqual([everywhere.chains.map((c) => c.id), everywhere.asks.length, everywhere.machines[0].host], [["f1"], 1, "ankh"]);

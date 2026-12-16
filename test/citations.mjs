@@ -93,10 +93,23 @@ for (const f of ["src/night/mod.mjs", "src/day/mod.mjs", "src/day/beat.mjs"]) {
 process.env.ASK_KIT_CODE_ROOT = repo;
 const cite = await import("../src/citations.mjs");
 const { domain: codeDomain } = await import("../domains/code/domain.mjs");
+const full = async (t, o) => (await cite.checkCitations(t, { ...codeDomain, name: "code" }, {}, o))?.text;
 const short = async (t) => (await cite.checkCitations(t, { ...codeDomain, name: "code" }, {}))?.journal;
-assert.deepEqual(await short("See beat.mjs:2, day/mod.mjs:1 and /src/watch.mjs:3."), { checked: 3, failed: 0 });
+assert.deepEqual(await short("See beat.mjs:2, day/mod.mjs:1 and /src/watch.mjs:3."), { checked: 3, failed: 0, expanded: 3 });
+assert.equal(await full("See beat.mjs:2, `day/mod.mjs:1-2` and src/watch.mjs:3; beat.mjs:2 again."), "See src/day/beat.mjs:2, `src/day/mod.mjs:1-2` and src/watch.mjs:3; src/day/beat.mjs:2 again.", "the reply gives the path in full");
 assert.deepEqual(await short("See mod.mjs:1."), { checked: 1, failed: 1, failedList: ["mod.mjs:1"] }, "two files share the name");
-assert.deepEqual(await short("The shift is in src/night/mod.mjs; it starts at mod.mjs:1."), { checked: 1, failed: 0 });
+assert.deepEqual(await short("The shift is in src/night/mod.mjs; it starts at mod.mjs:1."), { checked: 1, failed: 0, expanded: 1 });
+// Several files share the name: the one whose cited lines hold what the answer's line is about.
+fs.writeFileSync(path.join(repo, "src/night/lamp.mjs"), "// lamps\nexport function lightLamps() {}\n");
+fs.writeFileSync(path.join(repo, "src/day/lamp.mjs"), "// lamps\nexport function trimWicks() {}\n");
+assert.equal(await full("`lightLamps` lights them (lamp.mjs:2).\nThe wicks: trimWicks, lamp.mjs:1-2."), "`lightLamps` lights them (src/night/lamp.mjs:2).\nThe wicks: trimWicks, src/day/lamp.mjs:1-2.");
+assert.deepEqual(await short("`lightLamps` is lamp.mjs:2.\n`trimWicks` is lamp.mjs:2."), { checked: 1, failed: 1, failedList: ["lamp.mjs:2"] }, "one citation that means two files");
+assert.deepEqual(await short("The `lamps` are in lamp.mjs:1."), { checked: 1, failed: 1, failedList: ["lamp.mjs:1"] }, "both hold the word: a tie fails");
+// Past the 2,000 files a listing gives a script, the cited one is still found.
+fs.mkdirSync(path.join(repo, "src/aaa"), { recursive: true });
+for (let i = 0; i < 2100; i++) fs.writeFileSync(path.join(repo, "src/aaa", `f${i}.txt`), "x\n");
+assert.equal(await full("See beat.mjs:2."), "See src/day/beat.mjs:2.", "in a repository of many files");
+fs.rmSync(path.join(repo, "src/aaa"), { recursive: true });
 assert.deepEqual(await short("See beat.mjs:9."), { checked: 1, failed: 1, failedList: ["beat.mjs:9"] }, "the line is not there");
 
 // ---- another repository: the one the question names, or a path in the question or answer ----
@@ -110,12 +123,23 @@ assert.deepEqual(await other(said, "How does semaphore-tower send a message?"), 
 assert.deepEqual(await other(said, "How does the clacks send a message?"), { checked: 3, failed: 2, failedList: ["src/relay/send.mjs:2", "src/relay/send.mjs:3"] }, "named nowhere: this repository only");
 assert.deepEqual(await other(said, `How does ${tower}/src send a message?`), { checked: 3, failed: 0, otherRepo: 2 }, "a path inside it in the question");
 assert.deepEqual(await other(`In ${path.join(tower, "src")}, ${said}`, ""), { checked: 3, failed: 0, otherRepo: 2 }, "a path inside it in the answer");
-assert.deepEqual(await other("It is relay/send.mjs:3 and send.mjs:2.", "semaphore-tower: how is a message sent?"), { checked: 2, failed: 0, otherRepo: 2 }, "a shortened path, from that repository's files");
+assert.deepEqual(await other("It is relay/send.mjs:3 and send.mjs:2.", "semaphore-tower: how is a message sent?"), { checked: 2, failed: 0, otherRepo: 2, expanded: 2 }, "a shortened path, from that repository's files");
 fs.writeFileSync(path.join(tower, "src", "relay", "mod.mjs"), "one\ntwo\n");
 fs.mkdirSync(path.join(tower, "src", "tower"), { recursive: true });
 fs.writeFileSync(path.join(tower, "src", "tower", "mod.mjs"), "one\ntwo\n");
 assert.deepEqual(await other("See mod.mjs:1.", "semaphore-tower?"), { checked: 1, failed: 1, failedList: ["mod.mjs:1"] }, "two of its files share the name");
-assert.deepEqual(await other("The relay is relay/mod.mjs; it starts at mod.mjs:1.", "semaphore-tower?"), { checked: 1, failed: 0, otherRepo: 1 }, "the longer path in the answer chooses");
+assert.deepEqual(await other("The relay is relay/mod.mjs; it starts at mod.mjs:1.", "semaphore-tower?"), { checked: 1, failed: 0, otherRepo: 1, expanded: 1 }, "the longer path in the answer chooses");
+assert.equal(await full("It is send.mjs:2.", { question: "semaphore-tower: how is a message sent?" }), `It is ${path.join(tower, "src/relay/send.mjs")}:2.`, "absolute, since it is in another repository");
+// At the commit the question names, in the repository it names: its checkout has moved on.
+{
+  const tgit = (...a) => execFileSync("git", ["-C", tower, "-c", "user.name=Moist von Lipwig", "-c", "user.email=moist@example.com", ...a], { encoding: "utf8" }).trim();
+  tgit("add", "."), tgit("commit", "-qm", "the clacks");
+  const old = tgit("rev-parse", "HEAD");
+  fs.writeFileSync(path.join(tower, "src", "relay", "send.mjs"), "// moved\n");
+  assert.deepEqual(await other(said, `How did semaphore-tower send a message at ${old}?`), { checked: 3, failed: 0, otherRepo: 2 }, "read at that commit");
+  assert.equal((await other(said, "How does semaphore-tower send a message?")).failed, 2, "the checkout no longer has the lines");
+  tgit("checkout", "-q", "--", ".");
+}
 assert.deepEqual(await other("It is src/relay/send.mjs:30.", "semaphore-tower: how is a message sent?"), { checked: 1, failed: 1, failedList: ["src/relay/send.mjs:30"] }, "a line past its end");
 assert.deepEqual(cite.namedRepos("semaphore-towers and watch-repo, see http://example.com/a/b", "", repo), [], "a longer word, the repository itself and a URL name nothing");
 

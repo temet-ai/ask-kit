@@ -43,11 +43,12 @@ server's instructions, and does not cut the input schema. So the words are place
 
 | Where | What it holds |
 |---|---|
-| The tool's description | How to call `ask`, and the names of the domains described in this folder, and the aliases. It stays under 4,096 characters: an alias list that would pass that moves whole to `about`, and so does the list of names. |
-| The `about` parameter's description | The whole `says` text of every enabled domain that fits the folder `ask-kit serve` started in, one per line, and each capability that more than one of them provides, under the one that wins it. A last line names the enabled kits that fit other kinds of folder (a kit's `fits`; see [Where a kit is described](../kits.md#where-a-kit-is-described)). The `about` enum holds every enabled domain. |
-| The server's instructions | When to call `ask`. They are the same for every set of kits. |
+| The tool's description | When to ask and when to read it yourself, how to call `ask`, and the names of the domains described in this folder, and the aliases. It stays under 4,096 characters: an alias list that would pass that moves whole to `about`, and so does the list of names. |
+| The `about` parameter's description | One line of at most about 110 characters for every enabled domain that fits the folder `ask-kit serve` started in: its `says` without what is in parentheses, cut after a whole item (`lineOf` in `src/router.mjs`); and each capability that more than one of them provides, under the one that wins it. A last line names the enabled kits that fit other kinds of folder (a kit's `fits`; see [Where a kit is described](../kits.md#where-a-kit-is-described)). The `about` enum holds every enabled domain. |
+| The server's instructions | When to call `ask`, in the same words. They are the same for every set of kits. |
 
-Each kit's `says` is listed once and never shortened.
+Every request of a session carries these words, so they are short. The router model reads each `says`
+whole, so a caller that is not sure which kit holds the answer leaves `about` out.
 
 The tool's `_meta` tells Claude Code two more things:
 
@@ -304,27 +305,20 @@ Every ask, failed or not, is written to the [journal](journal.md).
 
 A backend can refuse an ask because of its key or account: the provider returns 401, 402, 403 or
 429, or its message says the credit, quota, usage limit or rate limit ran out (OpenRouter past a
-key's monthly limit, for example). The router then asks the person which other backend in the
-config should answer, in a form the agent shows (MCP elicitation):
+key's monthly limit, or Claude's `You've hit your weekly limit`). The router then sends the question
+to the next backend in the config that is on another key or account: agent CLIs, which run on a
+subscription, before an API paid by use, each in the order of `backends.list`. When that one refuses
+too, the next is tried.
 
-- **Answer with** lists the other backends. Those that share the refused backend's key (or, for an
-  agent CLI, its account) come last and say they will likely be refused too.
-- **Use it instead of `<backend>` from now on** also changes `config.json`: the chosen backend
-  replaces the refused one as `backends.default`, `router.backend`, `escalate.backend`,
-  `hedge.backend` and on every domain set to it. The domain servers running then are retired, so
-  the next ask starts them on the new backend. The router's own model changes when the agent
-  restarts.
+The other backend starts a new conversation, filed under the same id, and the answer ends with
+`[<backend> refused this ask (<its message>), so <other> answered it]`. A follow-up goes to the
+backend that answered. The one that refused is passed over for ten minutes, and the journal gets a
+router row with `how: "switched"`, `from` and `backend`. The config does not change: `ask-kit set
+backend` does that.
 
-The chosen backend answers the same question as a new conversation filed under the same id, and
-the journal gets a router row with `how: "picked"`, `from` and `backend`. On protocol revision
-2026-07-28 the call returns `input_required` with the form, and the client sends the same call
-again with the answer. On earlier revisions the server asks while the call waits, for up to ten
-minutes.
-
-When the person declines, the refusal comes back with `The user chose no other backend, so don't
-ask again.` When the client shows no forms, or the ask has already become a task, the refusal
-comes back with the choices instead: `Other backends in ask-kit's config: <name>: <model> ...
-Ask the user which one to use, then send the same ask again with backend: "<name>".`
+A backend the caller named itself is not switched. Its refusal comes back with the choices, as it
+does when every backend refused: `Other backends in ask-kit's config: <name>: <model> ... To use
+one, send the same ask again with backend: "<name>".`
 
 ## Progress
 

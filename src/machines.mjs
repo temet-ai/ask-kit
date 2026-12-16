@@ -70,7 +70,7 @@ async function syncOne(machine, days) {
   const dir = dirOf(host);
   const out = { host, ok: true };
   try {
-    const list = `find . -name '*.jsonl' -mtime -${days} ! -path './warm/*' \\( ! -path './nudges/*' -o -name nudges.jsonl \\) ! -path './machines/*' ! -path './drafts/*' ! -path './gallery/*'`;
+    const list = `find . -name '*.jsonl' -mtime -${days} ! -path './warm/*' ! -path './nudges/*' ! -path './machines/*' ! -path './drafts/*' ! -path './gallery/*'`;
     const tar = await ssh(host, `${STATE}; [ -d "$d" ] || exit 0; cd "$d" && ${list} > /tmp/.ask-kit-$$ && { [ -s /tmp/.ask-kit-$$ ] && tar czf - -T /tmp/.ask-kit-$$; rm -f /tmp/.ask-kit-$$; } ; true`, 180_000);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     if (tar.length) {

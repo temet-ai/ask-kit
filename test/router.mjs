@@ -365,9 +365,10 @@ await fb.close();
 }
 
 // The tool's words with many kits: loaded upfront, its description and the server's instructions stay
-// under the 4,096 characters Claude Code keeps, and the whole says of every kit is in the schema.
+// under the 4,096 characters Claude Code keeps, and every kit has one short line in the schema, which
+// every request of a session carries. The router model still reads the whole says.
 {
-  const { describeAsk } = await import("../src/router.mjs");
+  const { describeAsk, lineOf } = await import("../src/router.mjs");
   const says = {};
   for (let i = 1; i <= 60; i++) {
     const n = `precinct${String(i).padStart(2, "0")}`;
@@ -396,16 +397,23 @@ await fb.close();
     assert.ok(tool.description.length < 4096, `description: ${tool.description.length}`);
     assert.ok(instructions.length < 4096, `instructions: ${instructions.length}`);
     for (const n of on) {
-      assert.ok(about.description.split("\n").includes(`${n}: ${D[n].says}`), `${n}'s says is whole`);
+      assert.ok(about.description.split("\n").includes(`${n}: ${lineOf(D[n].says)}`), `${n} has its line`);
       assert.ok(about.enum.includes(n) && tool.description.includes(n), `${n} is named`);
     }
     for (const [n, text] of Object.entries(says)) if (on.includes(n)) assert.equal(D[n].says, text, "the manifest's says, unshortened");
+    assert.ok(about.description.length < 61 * 130 + 2500 + (extra.aliases ? 6000 : 0), `about: ${about.description.length}`);
+    assert.match(instructions, /Read it yourself when the text is your work/);
+    assert.match(tool.description, /Ask when you want an answer that would take several lookups/);
     for (const line of caps60) assert.ok(about.description.includes(line), "every capability line is whole");
     if (extra.aliases) for (const a of Object.keys(aliases)) assert.ok(`${tool.description}${about.description}`.includes(`"${a}" for precinct01`), `${a} is listed`);
     assert.equal(tool._meta["anthropic/alwaysLoad"], true);
     assert.equal(tool._meta["anthropic/maxResultSizeChars"], 500_000);
     for (const words of [/A cheap investigator does the digging/, /pass continue: true/, /only reads unless the ask may change things/, /shots\.<script> for a continue: true question\.$/]) assert.match(tool.description, words);
   }
+  // The line: parentheses off, cut after a whole item, and a list cut to a few words goes with it.
+  assert.equal(lineOf("the Watch's rota: who is on duty, and where"), "the Watch's rota: who is on duty, and where");
+  assert.equal(lineOf("the Watch's rota (Pseudopolis Yard (upstairs)): who is on duty, which beat each sergeant walks tonight, which officers are sick, and who swaps"), "the Watch's rota: who is on duty, which beat each sergeant walks tonight, which officers are sick");
+  assert.equal(lineOf("what the Patrician's clerks have filed about every guild in the city of Ankh-Morpork: the dues, the members of each and their addresses"), "what the Patrician's clerks have filed about every guild in the city of Ankh-Morpork");
   // More names than fit: they are in `about`, all of them, and the description says so.
   const names = Array.from({ length: 500 }, (_, i) => `precinct-house-${i}`);
   const told = describeAsk({ enabled: names, DOMAINS: Object.fromEntries(names.map((n) => [n, { says: `the beat of ${n}` }])), aliasLine: "", capLines: [], tasks: true });

@@ -66,8 +66,9 @@ Read ~/.config/ask-kit/AGENTS.md, then route ask's questions with claude haiku.
 ## When a model refuses an ask
 
 If a backend refuses an ask because of its key or account (out of credit, past a key's monthly
-limit, a bad key, rate limited), your agent shows you a form: pick another backend to answer
-that question, and tick "from now on" to make it the default. See
+limit, a subscription's weekly or 5-hour limit, a bad key, rate limited), the next backend in your
+config on another key or account answers, subscriptions before an API paid by use, and the answer
+ends with a line saying so. To change the default for good, use `ask-kit set backend`. See
 [A backend that refuses the ask](reference/ask-tool.md#a-backend-that-refuses-the-ask).
 
 ## Change or mix models

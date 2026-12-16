@@ -3,21 +3,26 @@
 //
 //   code domain      `path:line` and `path:line-line`: the file exists and has that many lines. A
 //                    shortened path (`stage/mod.rs:12`) is the file the answer named in full, else
-//                    the only file in the repository that ends so; a name several files share fails.
+//                    the only file in the repository that ends so, else the one of them whose cited
+//                    lines hold the names the answer's own line is about; a tie fails. The reply
+//                    gives the full path in its place, since the caller opens what it is given.
 //                    A relative path is looked for first in the other repositories the question or
 //                    the answer names (by a path inside them, or a repository beside this one by
-//                    its folder name in the question), then in this one
+//                    its folder name in the question), at the commit the question names when that
+//                    repository has it, then in this one
 //   sessions domain  `<source> <session id> #n` (what cite() prints), and `#m` chained after it
 //                    with a comma or "and" ("codex 5ca1ab1e #12, #19"): the session has that event
 //
 // A bare `#41` with no session before it, a path with no line, and a citation past the time
-// budget are not checked, and not counted. The answer is not changed here: the caller gets a
-// bracketed line only when something did not resolve (see `checkCitations`).
+// budget are not checked, and not counted. The caller gets a bracketed line only when something did
+// not resolve (see `checkCitations`).
 
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { refInQuestion } from "../domains/code/refs.mjs";
+import { makeRefRepo } from "../domains/code/repo.mjs";
 
 export const BUDGET_MS = 3000;
 const MAX_JOURNALED = 10; // the journal row's failedList; the caller's line names every one
@@ -63,13 +68,36 @@ async function hasLine(c, file, g) {
 
 const endsWithPath = (full, short) => full === short || full.endsWith(`/${short}`);
 
-// The file a shortened path means: the one named in full in the answer, else the only one that ends so.
-async function fullPath(file, named, filesOf) {
-  const short = file.replace(/^(\.{0,2}\/)+/, "");
-  if (file.startsWith("../") || !short) return null;
+// The names a line of the answer is about: what it puts in backticks, and words written as code is (snake_case, camelCase).
+const namesIn = (line) =>
+  new Set([...[...line.matchAll(/`([^`]+)`/g)].flatMap((m) => m[1].match(/[A-Za-z_]\w{3,}/g) ?? []), ...(line.match(/\b(?:[a-z]+_\w+|[A-Za-z]+[a-z][A-Z]\w*)\b/g) ?? [])]);
+const NEAR = 3; // lines either side of the cited ones
+const SHARED_MAX = 2000; // files of one name that are read for it
+
+// Of several files that end in the cited path, the one whose cited lines hold most of the names the
+// answer's line is about. Null when none does or two do as well.
+async function byContent(c, hits, said, read) {
+  const names = [...namesIn(said.replaceAll(c.key, ""))].filter((n) => !c.file.includes(n));
+  if (!names.length || hits.length > SHARED_MAX) return null;
+  const score = async (f) => {
+    try {
+      const r = await read(f, { from: Math.max(1, c.from - NEAR), to: c.to + NEAR });
+      return c.to <= r.lines ? names.filter((n) => new RegExp(`\\b${n}\\b`).test(r.text)).length : 0;
+    } catch {
+      return 0;
+    }
+  };
+  const ranked = (await Promise.all(hits.map(async (f) => [f, await score(f)]))).sort((a, b) => b[1] - a[1]);
+  return ranked[0][1] > (ranked[1]?.[1] ?? 0) ? ranked[0][0] : null;
+}
+
+// The file a shortened path means: the one named in full in the answer, else the only one that ends so, else by its content.
+async function fullPath(c, named, filesOf, said, read) {
+  const short = c.file.replace(/^(\.{0,2}\/)+/, "");
+  if (c.file.startsWith("../") || !short) return null;
   const inAnswer = [...named].filter((f) => f !== short && endsWithPath(f, short));
   const hits = inAnswer.length === 1 ? inAnswer : (await filesOf()).filter((f) => endsWithPath(f, short));
-  return hits.length === 1 ? hits[0] : null;
+  return hits.length === 1 ? hits[0] : hits.length ? byContent(c, hits, said, read) : null;
 }
 
 // ---- the repository a citation is in ----
@@ -130,13 +158,13 @@ export function namedRepos(question, answer, root) {
 }
 
 // In another repository: the only file of its own that ends so, among several the one whose longer
-// path the answer gives.
-async function fullPathIn(file, named, filesOf) {
-  const short = file.replace(/^(\.{0,2}\/)+/, "");
-  if (file.startsWith("../") || !short) return null;
-  let hits = (await filesOf()).filter((f) => endsWithPath(f, short));
-  if (hits.length > 1) hits = hits.filter((f) => [...named].some((n) => n !== short && endsWithPath(n, short) && endsWithPath(f, n)));
-  return hits.length === 1 ? hits[0] : null;
+// path the answer gives, else by its content.
+async function fullPathIn(c, named, o) {
+  const short = c.file.replace(/^(\.{0,2}\/)+/, "");
+  if (c.file.startsWith("../") || !short) return null;
+  const all = (await o.files()).filter((f) => endsWithPath(f, short));
+  const hits = all.length > 1 ? all.filter((f) => [...named].some((n) => n !== short && endsWithPath(n, short) && endsWithPath(f, n))) : all;
+  return hits.length === 1 ? hits[0] : all.length ? byContent(c, all, o.said(c), o.read) : null;
 }
 
 /** The files git knows in a repository, relative to it. */
@@ -145,26 +173,29 @@ const gitFiles = (root) =>
     execFile("git", ["-C", root, "ls-files", "--cached", "--others", "--exclude-standard"], { encoding: "utf8", maxBuffer: 64 << 20, timeout: 10_000 }, (err, out) => resolve(err ? [] : out.split("\n").filter(Boolean))),
   );
 
-// One citation against the globals: true when it resolves in the domain's own repository, "other"
-// when in another one. A relative path is tried in each named repository, then in the domain's own.
-async function resolves(c, g, eventsOf, filesOf, named, others) {
+// One citation against the globals: false, or { other?, full? }: `other` when it resolves in another
+// repository than the domain's own, `full` the path a shortened one stands for. A relative path is
+// tried in each named repository, then in the domain's own.
+async function resolves(c, g, eventsOf, filesOf, named, others, said) {
+  const there = (o, file) => hasLine(c, file, { repo: o }).catch(() => false);
   try {
     if (c.file) {
       const relative = !path.isAbsolute(c.file) && !c.file.startsWith("../");
-      for (const o of relative ? others : []) {
-        if (await hasLine(c, path.join(o.root, c.file), g).catch(() => false)) return "other";
+      for (const o of others) {
+        const file = relative ? c.file : path.relative(o.root, c.file);
+        if (!file.startsWith("..") && (await there(o, file))) return { other: true };
       }
       try {
-        if (await hasLine(c, c.file, g)) return true;
+        if (await hasLine(c, c.file, g)) return {};
       } catch {}
       for (const o of relative ? others : []) {
-        const full = await fullPathIn(c.file, named, o.files);
-        if (full && (await hasLine(c, path.join(o.root, full), g).catch(() => false))) return "other";
+        const full = await fullPathIn(c, named, o);
+        if (full && (await there(o, full))) return { other: true, full: path.join(o.root, full) };
       }
-      const full = await fullPath(c.file, named, filesOf);
-      return full ? await hasLine(c, full, g) : false;
+      const full = await fullPath(c, named, filesOf, said(c), (f, at) => g.repo.read(f, at));
+      return full && (await hasLine(c, full, g)) ? { full } : false;
     }
-    return (await eventsOf(c)).has(c.n);
+    return (await eventsOf(c)).has(c.n) && {};
   } catch {
     return false;
   }
@@ -172,9 +203,10 @@ async function resolves(c, g, eventsOf, filesOf, named, others) {
 
 /**
  * Check the citations in an answer. Returns null when the domain has nothing to check against or
- * the answer cites nothing checkable; else `{ journal, line }`: `journal` is the ask row's
- * `citations` field ({ checked, failed, failedList?, otherRepo? }), `line` the bracketed line to add to the
- * reply ("" when every checked citation resolved).
+ * the answer cites nothing checkable; else `{ journal, line, text }`: `journal` is the ask row's
+ * `citations` field ({ checked, failed, failedList?, otherRepo?, expanded? }), `line` the bracketed line to
+ * add to the reply ("" when every checked citation resolved), `text` the answer with each shortened
+ * path that was found written in full (`expanded` of them).
  */
 export async function checkCitations(answer, domain, config, { max = Infinity, budgetMs = BUDGET_MS, question = "", ref = null } = {}) {
   const text = String(answer ?? "");
@@ -197,29 +229,45 @@ export async function checkCitations(answer, domain, config, { max = Infinity, b
     return sessions.get(k);
   };
   let files = null;
-  const filesOf = () => (files ??= g.repo.files());
+  // Every file: a listing cut short would miss the one cited, or take a shared name for the only one.
+  const filesOf = () => (files ??= g.repo.files(undefined, { max: Infinity }));
   const named = new Set(String(text).match(/(?:[\w@.+-]+\/)+[\w@.+-]+\.[A-Za-z]\w{0,9}/g) ?? []);
-  // Other repositories the question or the answer names: their files are listed once, when needed.
+  // The answer's lines a citation stands in: all of them, so one that means two files is not given either.
+  const lines = text.split("\n");
+  const said = (c) => lines.filter((l) => l.includes(c.key)).join("\n");
+  // Other repositories the question or the answer names, read at the commit the question names when
+  // they have it, else as they are on disk: their files are listed once, when needed.
   const others = g.repo?.read ? namedRepos(question, text, g.repo.root).map((root) => {
-    let list = null;
-    return { root, files: () => (list ??= gitFiles(root)) };
+    let list = null, at = null;
+    try {
+      const { ref: there } = refInQuestion(root, question);
+      if (there?.tree) at = makeRefRepo({ root, ref: there.commit, push: () => {} });
+    } catch {}
+    const read = (f, o) => (at ? at.read(f, o) : g.repo.read(path.join(root, f), o));
+    return { root, said, read, files: async () => (list ??= await (at ? at.files(undefined, { max: Infinity }) : gitFiles(root))) };
   }) : [];
   let checked = 0;
   let otherRepo = 0;
   const failed = [];
+  const expanded = [];
   for (const c of list) {
     const left = deadline - Date.now();
     if (left <= 0) break;
     let timer;
-    const ok = await Promise.race([resolves(c, g, eventsOf, filesOf, named, others), new Promise((r) => (timer = setTimeout(() => r(null), left)))]);
+    const ok = await Promise.race([resolves(c, g, eventsOf, filesOf, named, others, said), new Promise((r) => (timer = setTimeout(() => r(null), left)))]);
     clearTimeout(timer);
     if (ok === null) break; // out of time: this one and the rest are left unchecked
     checked++;
     if (!ok) failed.push(c.key);
-    else if (ok === "other") otherRepo++;
+    else {
+      if (ok.other) otherRepo++;
+      if (ok.full && ok.full !== c.file) expanded.push([c, ok.full]);
+    }
   }
   if (!checked) return null;
-  const journal = { checked, failed: failed.length, ...(failed.length ? { failedList: failed.slice(0, MAX_JOURNALED) } : {}), ...(otherRepo ? { otherRepo } : {}) };
+  const journal = { checked, failed: failed.length, ...(failed.length ? { failedList: failed.slice(0, MAX_JOURNALED) } : {}), ...(otherRepo ? { otherRepo } : {}), ...(expanded.length ? { expanded: expanded.length } : {}) };
   const line = failed.length ? `\n\n[${failed.length} of ${checked} citation${checked === 1 ? "" : "s"} did not resolve: ${failed.join(", ")}]` : "";
-  return { journal, line };
+  let out = text;
+  for (const [c, full] of expanded) out = out.replace(new RegExp(`(?<![\\w/.:@~-])${c.key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\d-])`, "g"), () => full + c.key.slice(c.file.length));
+  return { journal, line, text: out };
 }

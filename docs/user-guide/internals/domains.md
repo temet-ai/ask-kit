@@ -80,7 +80,7 @@ this table is complete for the code on `main`, with the file that reads each one
 | Field | Read by | Meaning |
 |---|---|---|
 | `name` | `server.mjs` | Names the MCP server `ask-<name>`. |
-| `says` | `router.mjs` | One line saying what the domain answers. It goes into the router's prompt and into the `ask` tool description agents see. |
+| `says` | `router.mjs` | What the domain answers. All of it goes into the router's prompt; `lineOf` cuts it to one short line for the `ask` tool agents see. |
 | `stateKey` | `server.mjs` | When set, state goes in `STATE_ROOT/<domain>/<slug(stateKey)>/`. `code` sets it to the repository root, so each repository has its own journal, snapshots and warm session. |
 | `childEnv()` | `ask.mjs` (`childEnv`, `replEnv`) | Extra environment for the investigator and the REPL server. `code` passes `ASK_KIT_CODE_ROOT`, because those processes start in another directory. |
 | `scriptsDir` | `server.mjs` | Folder of scripts. |
