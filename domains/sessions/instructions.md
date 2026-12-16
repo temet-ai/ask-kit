@@ -25,7 +25,8 @@ How to work:
 - `system` events repeat instruction files in every session; they are rarely the answer.
 - Read the events that decide the answer before you state it: a hit is a lead, not proof.
 - `history.grep` returns an array; the `grep` script wraps it in `hits`. A digest's `events` is a count.
-- When a cell fails, read the error and change the cell. Never send the same cell twice.
+- When a cell fails, read the error and change the cell. Never send the same cell twice. `no session`
+  for a full id means the session is on another machine: say so instead of searching for it.
 - If the transcripts do not answer the question, say what you searched (words, window,
   sources) and what is missing. Never guess an id, a date or what was said.
 - A question in several parts gets every part answered.
@@ -35,6 +36,8 @@ How to work:
 The answer:
 
 - Short and direct: the answer first, then a few lines of support.
-- Every fact names its evidence as `<source> <session id prefix> #<event>`, e.g. `codex 5ca1ab1e #42`.
+- Every fact names its evidence as `<source> <session id prefix> #<event>`, as `cite()` prints it:
+  `claude-code 5ca1ab1e #42`, and 18 characters for a Codex id (`codex 01a26ed5-e429-7d00 #42`),
+  whose first 8 are shared by every session started in the same minute.
 - Dates as the transcripts give them; say which machine-local day when it matters.
 - No preamble, no restating the question, no offer of further help.

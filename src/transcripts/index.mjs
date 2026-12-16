@@ -199,10 +199,14 @@ export function makeHistory({ sources, push = () => {} }) {
 
   async function find(ref) {
     if (ref && typeof ref === "object" && ref.source && ref.id) return (await all()).find((s) => s.source === ref.source && s.id === ref.id) ?? ref;
-    const id = String(ref ?? "").replace(/^[a-z-]+:/, "");
-    const hits = (await all()).filter((s) => s.id === id || s.id.startsWith(id));
-    if (!hits.length) throw new Error(`no session ${ref}`);
-    if (hits.length > 1 && !hits.some((h) => h.id === id)) throw new Error(`${ref} matches ${hits.length} sessions; give more of the id`);
+    // Anything before the last colon is a label: "codex:", or a caller's own "author-mac-142:".
+    const id = String(ref ?? "").replace(/^.*:/, "");
+    const list = await all();
+    const hits = list.filter((s) => s.id === id || s.id.startsWith(id));
+    // Callers pass ids they saw on another machine; say so, or the investigator searches for them.
+    if (!hits.length) throw new Error(`no session ${ref} among the ${list.length} sessions on this machine (${os.hostname()}); an id from another machine is not here`);
+    if (hits.length > 1 && !hits.some((h) => h.id === id))
+      throw new Error(`${ref} matches ${hits.length} sessions; use one full id: ${hits.slice(0, 5).map((h) => `${h.source}:${h.id} (${h.project ?? "?"}, ${h.startedAt ?? h.updatedAt})`).join("; ")}`);
     return hits.find((h) => h.id === id) ?? hits[0];
   }
 
@@ -356,5 +360,10 @@ export function makeHistory({ sources, push = () => {} }) {
   };
 }
 
-/** The standard evidence reference: "codex 5ca1ab1e #42". */
-export const cite = (x = {}) => [x.source, x.session ? String(x.session).slice(0, 8) : x.id?.slice(0, 8), x.i != null ? `#${x.i}` : null].filter(Boolean).join(" ");
+// A UUIDv7 (Codex) starts with its start time, so 8 hex digits are shared by every session started
+// in the same 65 s, and 12 by subagents started in the same millisecond: its prefix keeps 18
+// characters, the time and the first random digits (unique across 324 sessions on one machine).
+const short = (id) => (id == null ? undefined : String(id).slice(0, /^[0-9a-f]{8}-[0-9a-f]{4}-7/i.test(String(id)) ? 18 : 8));
+
+/** The standard evidence reference: "codex 5ca1ab1e #42", "codex 01a26ed5-e429-7d00 #42" for a UUIDv7. */
+export const cite = (x = {}) => [x.source, short(x.session ?? x.id), x.i != null ? `#${x.i}` : null].filter(Boolean).join(" ");
