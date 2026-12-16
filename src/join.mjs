@@ -51,19 +51,13 @@ function askRows(from) {
 
 const norm = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 
-function nudgeRows(from) {
-  const out = new Map();
-  for (const root of stateRoots()) for (const r of rowsOf(path.join(root, "nudges", "nudges.jsonl"))) if (r.type === "nudge" && Date.parse(r.at) >= from) (out.get(r.session) ?? out.set(r.session, []).get(r.session)).push(r);
-  return out;
-}
-
-/** Each chain with `ask` (the journal row of the ask before it) and `nudged` ({at, about}), where there is one. */
+/** Each chain with `ask` (the journal row of the ask before it), where there is one. */
 export function joinLocal(chains) {
   if (!chains.length) return [];
   const from = Math.min(...chains.map((c) => Date.parse(c.ts))) - 86400_000;
-  const asks = askRows(from), nudges = nudgeRows(from);
+  const asks = askRows(from);
   return chains.map((c) => {
-    const start = Date.parse(c.ts), end = Date.parse(c.until ?? c.ts);
+    const start = Date.parse(c.ts);
     const out = { ...c };
     if (c.afterAsk) {
       const q = norm(c.askQuestion), at = Date.parse(c.askAt ?? "");
@@ -73,8 +67,6 @@ export function joinLocal(chains) {
       if (row && near(row) < 600_000) out.ask = { kit: row.kit, question: String(row.question).slice(0, 300), ok: row.ok, seconds: Math.round((row.ms ?? 0) / 1000), answeredBefore: Date.parse(row.ts) <= start, journal: row.journal, ts: row.ts };
       else out.ask = { question: c.askQuestion ?? null, missing: "no journal row: a canceled ask, or a journal that was not read" };
     }
-    const n = (nudges.get(c.session) ?? []).find((r) => Date.parse(r.at) >= start - 1000 && Date.parse(r.at) <= end + 120_000);
-    if (n) out.nudged = { at: n.at, about: n.about };
     return out;
   });
 }

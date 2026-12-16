@@ -21,6 +21,7 @@ export const CAUSES = {
   "not-reached": "the kit answers it, and was not asked",
   "fell-short": "an ask before it left it out, or had not answered yet",
   "before-edit": "reading what the session was about to change",
+  "under-review": "reading the change, plan or document the session was asked to review or judge",
   "own-output": "checking its own work, logs or files",
   "not-this-kit": "another source's question, or none",
 };
@@ -153,9 +154,9 @@ export async function improvementBrief(kit, { since, through = new Date().toISOS
     asks: r.asks, outcomes: r.outcomes, flagged: r.flagged, wrong, signals,
     chains: {
       byHand: chains.length, afterAsk: chains.filter((c) => c.afterAsk).length, askNotAnswered: chains.filter((c) => c.ask?.answeredBefore === false).length,
-      nudged: chains.filter((c) => c.nudged).length, outcomesFrom: outcomes.from ?? null, ...(outcomes.error ? { outcomesMissing: outcomes.error } : {}),
+      outcomesFrom: outcomes.from ?? null, ...(outcomes.error ? { outcomesMissing: outcomes.error } : {}),
       sessions: new Set(chains.map((c) => `${c.source}:${c.session}`)).size, tokens: chains.reduce((n, c) => n + c.tokens, 0),
-      shown: shown.map((c) => ({ chain: c.id, ...(c.machine ? { machine: c.machine } : {}), ts: c.ts, source: c.source, session: c.session, prompt: c.prompt, ...(c.says ? { says: c.says } : {}), area: c.area, lookups: c.n, tokens: c.tokens, ...(c.ask ? { ask: c.ask } : {}), ...(c.nudged ? { nudged: c.nudged } : {}), ...outcomeFields(outcomes.byChain.get(c.id)), found: found.get(c.id) ?? c.found ?? null })),
+      shown: shown.map((c) => ({ chain: c.id, ...(c.machine ? { machine: c.machine } : {}), ts: c.ts, source: c.source, session: c.session, prompt: c.prompt, ...(c.says ? { says: c.says } : {}), area: c.area, lookups: c.n, tokens: c.tokens, ...(c.ask ? { ask: c.ask } : {}), ...outcomeFields(outcomes.byChain.get(c.id)), found: found.get(c.id) ?? c.found ?? null })),
     },
     questions: questionsOf(history).slice(0, 60),
     elsewhere,
@@ -164,9 +165,9 @@ export async function improvementBrief(kit, { since, through = new Date().toISOS
     instructions: [
       `Review only ${kit}'s evidence in this brief and the journals it names. Read the kit's instructions, roles, skills and scripts before editing.`,
       "Trace each selected failure through its cells and the caller's follow-up. Pick the smallest fix supported by that evidence; a quiet journal is not a reason to rewrite instructions.",
-      "`chains` is the digging agents did by hand that this kit should have answered. For each shown chain, work out the question from its prompt, `says` and `found`, then why the kit was not asked or, with `afterAsk`, what that ask's answer left out. A chain whose question this kit cannot answer is a gap in its scripts or instructions; one it answers already was not reached, which is the kit's `says`, patterns or the nudge. One that only looked around before doing the work needs no change.",
+      "`chains` is the digging agents did by hand that this kit should have answered. For each shown chain, work out the question from its prompt, `says` and `found`, then why the kit was not asked or, with `afterAsk`, what that ask's answer left out. A chain whose question this kit cannot answer is a gap in its scripts or instructions; one it answers already was not reached, which is the kit's `says` or patterns. One that only looked around before doing the work needs no change.",
       `Store in the record's \`questions\` the chains you worked out: {chain, question, cause, answer?}, a question two chains share written the same way. Leave out a chain whose cause you did not check; it stays open for the labels and the next review. Causes: ${Object.entries(CAUSES).map(([k, v]) => `${k} (${v})`).join("; ")}. \`questions\` in this brief is every question that was this kit's to answer, from labels and reviews, with how often it was dug for; work on those first. Name in the record's \`addresses\`, in their words, only those the change makes an ask answer; run a new or changed script live and read-only first, because a fixture does not show that it works: \`dugSince\` then counts the digging after it, and one that stays above zero means the fix did not work. A label is a model's reading of a chain: check it against the transcript before building on it, and correct it by recording the chain with another cause.`,
-      "Each chain carries what is known of it: `ask` (the journal row of the ask before it; `answeredBefore: false` means it was still running), `nudged` (the hook named that kit and it was not asked), and `turnOutcome`, `next` and `sessionVerdict`, which speak of the whole turn or session: match what went unmet to the chain's own question before using it.",
+      "Each chain carries what is known of it: `ask` (the journal row of the ask before it; `answeredBefore: false` means it was still running), and `turnOutcome`, `next` and `sessionVerdict`, which speak of the whole turn or session: match what went unmet to the chain's own question before using it.",
       "`elsewhere` is what notes, lessons and threads say about this kit. Take what holds into this review and cite it as evidence {finding: id}; it then stops being listed.",
       "Reproduce failures with synthetic offline fixtures, and run a new or changed script once against the real source, read-only. Run the repository's required checks. Run paid model benches only when the maintainer requested that specific run.",
       "Commit verified changes in this kit's own repository. Record changed, no-change or blocked with the evidence and checks. A blocked review remains in the next queue.",
@@ -187,7 +188,7 @@ export async function improvementQueue({ since, scanned } = {}) {
   const sc = scanned ?? (await scan({ since: new Date(Date.now() - CHAIN_DAYS * 86400_000).toISOString() }));
   const kits = await Promise.all(names.map(async (kit) => {
     const b = await improvementBrief(kit, { since, through, scanned: sc, answers: false });
-    return { kit, source: b.source, since: b.since, through, state: b.state, asks: b.asks, outcomes: b.outcomes, flagged: b.flagged, wrong: b.wrong, chains: b.chains.byHand, chainsAfterAsk: b.chains.afterAsk, nudged: b.chains.nudged, chainTokens: b.chains.tokens, questions: openQuestions(kit).length, signals: b.signals, previous: b.previous ? { at: b.previous.at, outcome: b.previous.outcome, summary: b.previous.summary } : null };
+    return { kit, source: b.source, since: b.since, through, state: b.state, asks: b.asks, outcomes: b.outcomes, flagged: b.flagged, wrong: b.wrong, chains: b.chains.byHand, chainsAfterAsk: b.chains.afterAsk, chainTokens: b.chains.tokens, questions: openQuestions(kit).length, signals: b.signals, previous: b.previous ? { at: b.previous.at, outcome: b.previous.outcome, summary: b.previous.summary } : null };
   }));
   kits.sort((a, b) => b.signals + b.questions - (a.signals + a.questions) || b.chains - a.chains || b.asks - a.asks || a.kit.localeCompare(b.kit));
   return { through, kits };

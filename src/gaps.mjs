@@ -571,13 +571,6 @@ export function classify(tool, arg = "", declared = null) {
   return { k: "other" };
 }
 
-/** The words of the command one lookup ({arg} of lookupsOf) runs, keywords and wrappers off: [{text, q}]. */
-export function wordsOf(arg = "") {
-  const ps = pipelinesOf(arg);
-  const cmd = ((ps.find((p) => p.counts) ?? ps.find((p) => p.real.length))?.real[0] ?? {}).c;
-  return cmd ? bodyOf(cmd).map((x) => ({ text: x.text, q: x.q })) : [];
-}
-
 /** A normalised form of one lookup, so the same kind of command counts once. */
 export function shapeOf(tool, arg = "") {
   if (tool !== "Bash") return tool.startsWith("mcp__") ? tool.replace(/^mcp__(.+?)__/, "$1:") : tool;
@@ -604,7 +597,7 @@ export function shapeOf(tool, arg = "") {
 }
 
 /** Absolute paths a lookup read; relative ones resolved against the directory it ran in. */
-export function pathsOf(tool, arg = "", cwd = null) {
+function pathsOf(tool, arg = "", cwd = null) {
   const raw = [];
   const abs = (p) => (p.startsWith("~/") ? path.join(HOME, p.slice(2)) : p);
   if (tool === "Read" || tool === "Grep" || tool === "Glob" || tool === "LS") {
@@ -665,7 +658,7 @@ export const PROGRAMS = {
 };
 // The kits that fit a program, best first; the first enabled one is named. Other programs go to
 // the kit PROGRAMS names, then to the one enabled kit whose `requires` lists them.
-export const FITS = {
+const FITS = {
   git: ["git", "code"], cargo: ["rust"], sqlite3: ["sqlite"], claude: ["claude-setup"],
   systemctl: ["systemd", "ops"], journalctl: ["systemd", "ops"], loginctl: ["systemd", "ops"], launchctl: ["ops"], coredumpctl: ["crash", "systemd", "ops"],
   ps: ["procs", "systemd", "ops"], pgrep: ["procs", "systemd", "ops"], pidof: ["procs", "systemd", "ops"], lsof: ["procs", "systemd", "ops"], ss: ["procs", "net", "systemd", "ops"],
@@ -673,7 +666,7 @@ export const FITS = {
   ping: ["net", "ops"], dig: ["net"], host: ["net"], nc: ["net"], tailscale: ["net", "ops"], ssh: ["ops", "systemd"],
 };
 // Programs many kits run without being about them.
-export const GENERIC = new Set("node npm npx python python3 bash sh zsh rg grep fd find cat jq git curl codex claude".split(" "));
+const GENERIC = new Set("node npm npx python python3 bash sh zsh rg grep fd find cat jq git curl codex claude".split(" "));
 const BUILT_IN = ["sessions", "code"];
 
 /**
@@ -1068,7 +1061,8 @@ export function report(sc) {
       handUsd: +toAnswer.reduce((s, c) => s + (c.usd ?? 0), 0).toFixed(2),
     },
     allChains: sc.chains.length,
-    reviewed: { questions: all.filter((c) => c.question).length, notAQuestion: all.length - toAnswer.length, machines: sc.machines ?? [] },
+    // A chain by hand with no label yet is counted as digging; the labelled ones say how many of those will not be.
+    reviewed: { questions: all.filter((c) => c.question).length, notAQuestion: all.length - toAnswer.length, unlabelled: all.filter((c) => !c.question).length, machines: sc.machines ?? [] },
     byFamily,
     excluded: {
       mailOrFleet: toAnswer.filter((c) => mailOrFleet(c.prompt)).length,
@@ -1099,12 +1093,10 @@ export async function scanAll(o = {}) {
 }
 
 /** Causes a review gives a chain that no kit should have answered. */
-export const NOT_A_QUESTION = ["before-edit", "own-output", "not-this-kit"];
+export const NOT_A_QUESTION = ["before-edit", "under-review", "own-output", "not-this-kit"];
 
 export async function gaps(o = {}) {
-  const sc = await scanAll(o);
-  const { nudgesSince } = await import("./nudge.mjs");
-  return { ...report(sc), nudges: nudgesSince(Date.parse(sc.since)) };
+  return report(await scanAll(o));
 }
 
 const fmtTok = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)}G` : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n));
@@ -1120,8 +1112,8 @@ export function formatReport(r) {
     `Coverage: ${c.asks} asks against ${c.byHand} lookup chains answered by hand: ${pct(c.share)} of the digging went to ask, ${pct(c.tokenShare)} by tokens.`,
     ...(r.reviewed?.machines.length ? [`Machines: this one and ${r.reviewed.machines.map((m) => `${m.host} (as of ${m.at.slice(0, 16)})`).join(", ")}.`] : []),
     ...(r.reviewed?.questions ? [`Reviewed: ${r.reviewed.questions} chains have a question from a review; ${r.reviewed.notAQuestion} of them were no kit's to answer and are left out below.`] : []),
+    ...(r.reviewed?.questions && r.reviewed.unlabelled ? [`Not labelled yet: ${r.reviewed.unlabelled} of the ${c.byHand} chains by hand. Of those with a label, ${pct(r.reviewed.notAQuestion / r.reviewed.questions)} were no kit's to answer, so with every chain labelled about ${pct(c.asks / (c.asks + c.byHand - r.reviewed.unlabelled * (r.reviewed.notAQuestion / r.reviewed.questions)))} of the digging would have gone to ask. Compare that figure between windows.`] : []),
     `By hand: ${c.handSessions} sessions, ${fmtTok(c.handTokens)} tokens${c.handUsd ? `, $${c.handUsd} at list price` : ""}.`,
-    ...(r.nudges ? [r.nudges.count ? `Nudges: the plugin's hook pointed ${r.nudges.count} lookup chains at ask in ${r.nudges.sessions} sessions (${Object.entries(r.nudges.by).map(([k, v]) => `${k} ${v}`).join(", ")}), the first on ${r.nudges.first.slice(0, 10)}; compare coverage before and after that date.` : "Nudges: none logged in this window."] : []),
     `Not a typed question: ${r.excluded.mailOrFleet} chains started from mail or a fleet brief, ${r.excluded.other} from a short or interrupted prompt; no example prompts come from them, and "No kit" leaves them out.`,
     "",
     "Installed but skipped:",

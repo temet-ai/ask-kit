@@ -1,9 +1,16 @@
 # Asking instead of digging
 
-If you have the `ask` tool (ask-kit), use it before a run of searches whose purpose is to answer a
-question. `ask` takes one plain-language question, hands it to a cheap investigator that digs
-outside your context, and returns a short answer with its evidence. You pay for one call and the
-answer, not for the lookups.
+If you have the `ask` tool (ask-kit), it takes one plain-language question, hands it to a cheap
+investigator that digs outside your context, and returns a short answer with its evidence. You pay
+for one call and the answer, not for the lookups.
+
+**Ask when you want an answer** that would take several lookups to find: where something is, how it
+works, what calls it, why it fails, what happened before, what state something is in now.
+
+**Read it yourself when the text is your work**: a file you are about to edit; a change, plan or
+document you were asked to review; your own output; or one file or command you already know. The
+questions that come up on the way still go to `ask`: what else calls the function this change
+touches, why the code was written that way.
 
 Call `ask` first when the answer lies in:
 
@@ -14,8 +21,6 @@ Call `ask` first when the answer lies in:
   flag or env var controls it, what calls it, when a line changed (`about: "code"`).
 - **any other kit the `ask` tool's description names** (its `about` says what each covers): use
   it before a run of commands or reads whose purpose is to answer a question in that kit's subject.
-
-Then read the files yourself when you are about to edit them.
 
 - `ask` can also make a change in its domain (edit, run, restart, send). It does only when your
   request asks for one: open with what to do ("fix the typo in ...", "restart ...") or pass

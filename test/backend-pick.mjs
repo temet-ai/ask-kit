@@ -1,16 +1,15 @@
-// A backend that refuses an ask for its key (402, as OpenRouter past a key's limit): the person
-// picks another backend in a form (MCP elicitation) and the ask is answered by it; "from now on"
-// changes the config. A client that shows no forms is told the choices. Scripted backends, no model.
+// A backend that refuses an ask for its key or account (402, as OpenRouter past a key's limit; a
+// subscription's weekly limit): the next backend on another key or account answers, and the reply says
+// so. A backend the caller named is kept. Scripted backends, no model.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import { backendChoices, refusalOf, replaceBackend } from "../src/router.mjs";
+import { backendChoices, refusalOf } from "../src/router.mjs";
+import { replaceBackend } from "../src/config.mjs";
 import { fakeBackend } from "./fixtures/shot-kit/fake-backend.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -28,6 +27,10 @@ const LIMIT = { message: "Key limit exceeded (monthly limit). Manage it using ht
   assert.equal(r.reason, "Key limit exceeded (monthly limit). $20.00 of $20.00 used; resets 2026-12-01T00:00:00.000Z.", "the provider's message, without its link");
   assert.equal(refusalOf("ask failed (broke): the calling client cancelled the ask", list), null, "a cancel is not a refusal");
   assert.equal(refusalOf("ask failed (vimes): openrouter 403: {}", list), null, "a backend the config does not hold");
+  for (const said of ["You've hit your weekly limit · resets Dec 15, 3am (Africa/Johannesburg)", "You've hit your 5-hour limit · resets 5:20pm", "You've reached your Opus usage limit"])
+    assert.equal(refusalOf(`ask failed (cli): warming failed: ${said}`, list)?.backend, "cli", said);
+  assert.equal(refusalOf("ask failed (cli): claude was stopped at the time limit before it answered.", list), null, "the ask's own time limit is not a refusal");
+  assert.deepEqual(backendChoices({ ...list, sub: { kind: "codex-cli" } }, "cli").map((x) => x.name), ["sub", "broke", "twin"], "a subscription before an API paid by use");
   const c = backendChoices(list, "broke");
   assert.deepEqual(c.map((x) => x.name), ["cli", "twin"], "another account first, the same key last");
   assert.match(c[1].label, /same key, likely refused too/);
@@ -36,88 +39,61 @@ const LIMIT = { message: "Key limit exceeded (monthly limit). Manage it using ht
 }
 
 const broke = await fakeBackend([{ status: 402, error: LIMIT }]);
+const broke2 = await fakeBackend([{ status: 402, error: LIMIT }]);
 const spare = await fakeBackend([{ answer: ANSWER }]);
-function setUp(name, extra = {}) {
-  const config = path.join(tmp, name, "config");
-  fs.cpSync(path.join(ROOT, "test", "fixtures", "shot-kit"), path.join(config, "kits", "watch"), { recursive: true });
-  fs.writeFileSync(path.join(config, "config.json"), JSON.stringify({ version: 1, sources: [], backends: { default: "broke", list: { broke: broke.backend, spare: spare.backend } }, domains: { watch: {} }, ...extra }));
-  return { config, env: { ...process.env, ASK_KIT_CONFIG: config, ASK_KIT_STATE: path.join(tmp, name, "state"), ASK_KIT_SESSION: `pick-${name}` } };
-}
-async function legacy(name, onForm) {
-  const { config, env } = setUp(name);
-  const client = new Client({ name: "test", version: "0" }, { capabilities: onForm ? { elicitation: {} } : {} });
-  const forms = [];
-  if (onForm) client.setRequestHandler(ElicitRequestSchema, async (req) => (forms.push(req.params), onForm(req.params)));
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: SERVE, env, stderr: "inherit" }));
-  const res = await client.callTool({ name: "ask", arguments: { question: QUESTION } });
-  await client.close();
-  return { res, forms, config: JSON.parse(fs.readFileSync(path.join(config, "config.json"), "utf8")) };
-}
 const text = (r) => r.content.map((c) => c.text).join("\n");
+async function serve(name, list) {
+  const config = path.join(tmp, name, "config");
+  const state = path.join(tmp, name, "state");
+  fs.cpSync(path.join(ROOT, "test", "fixtures", "shot-kit"), path.join(config, "kits", "watch"), { recursive: true });
+  fs.writeFileSync(path.join(config, "config.json"), JSON.stringify({ version: 1, sources: [], backends: { default: "broke", list }, domains: { watch: {} } }));
+  const client = new Client({ name: "test", version: "0" });
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: SERVE, env: { ...process.env, ASK_KIT_CONFIG: config, ASK_KIT_STATE: state, ASK_KIT_SESSION: `pick-${name}` }, stderr: "inherit" }));
+  return {
+    ask: (args) => client.callTool({ name: "ask", arguments: { question: QUESTION, ...args } }),
+    config: () => JSON.parse(fs.readFileSync(path.join(config, "config.json"), "utf8")),
+    rows: () => fs.readFileSync(path.join(state, "router", `pick-${name}.jsonl`), "utf8").trim().split("\n").map((l) => JSON.parse(l)),
+    close: () => client.close(),
+  };
+}
+const NOTE = "[broke refused this ask (Key limit exceeded (monthly limit). $20.00 of $20.00 used; resets 2026-12-01T00:00:00.000Z.), so spare answered it";
 
-// 1. The person picks spare, from now on: spare answers, and the config defaults to it.
+// 1. Two backends refuse, the third answers; the next ask goes straight to it, and so does a follow-up.
 {
-  const { res, forms, config } = await legacy("accept", () => ({ action: "accept", content: { backend: "spare", always: true } }));
-  assert.equal(forms.length, 1, "one form");
-  assert.match(forms[0].message, /^broke refused this ask: Key limit exceeded \(monthly limit\)\. \$20\.00 of \$20\.00 used/);
-  assert.deepEqual(forms[0].requestedSchema.properties.backend.oneOf.map((o) => o.const), ["spare"]);
-  assert.ok(!res.isError, text(res));
-  assert.equal(text(res), ANSWER);
-  assert.equal(config.backends.default, "spare", "from now on: the default is spare");
+  const s = await serve("switch", { broke: broke.backend, also: broke2.backend, spare: spare.backend });
+  const first = await s.ask();
+  assert.ok(!first.isError, text(first));
+  assert.ok(text(first).startsWith(`${ANSWER}\n\n[also refused this ask (`) && text(first).endsWith("so spare answered it]"), text(first));
+  const asked = broke.requests.length;
+  const second = await s.ask();
+  assert.equal(text(second), `${ANSWER}\n\n${NOTE}]`);
+  assert.equal(broke.requests.length, asked, "a backend that just refused is not asked again");
+  const third = await s.ask({ continue: true });
+  assert.equal(text(third), ANSWER, "the follow-up goes to the backend that holds the conversation");
+  assert.deepEqual(s.rows().filter((r) => r.how === "switched").map((r) => [r.from, r.backend]), [["broke", "also"], ["also", "spare"], ["broke", "spare"]]);
+  assert.equal(s.config().backends.default, "broke", "the config is the person's to change");
+  await s.close();
 }
 
-// 2. The person declines: the refusal comes back, saying no other backend was chosen.
+// 2. A backend the caller named is kept: the refusal comes back with the others it could name.
 {
-  const { res, config } = await legacy("decline", () => ({ action: "decline" }));
+  const s = await serve("named", { broke: broke.backend, spare: spare.backend });
+  const res = await s.ask({ backend: "broke" });
   assert.ok(res.isError);
-  assert.match(text(res), /^ask failed \(broke\): custom 402:/);
-  assert.match(text(res), /chose no other backend/);
-  assert.equal(config.backends.default, "broke");
+  assert.match(text(res), /^ask failed \(broke\): custom 402:[^]*Other backends in ask-kit's config: spare: fake on custom\. To use one, send the same ask again with backend: "<name>"\.$/);
+  await s.close();
 }
 
-// 3. A client that shows no forms is told the choices, to put to the person.
+// 3. Every backend refuses: the last refusal comes back.
 {
-  const { res } = await legacy("noforms", null);
+  const s = await serve("none", { broke: broke.backend, also: broke2.backend });
+  const res = await s.ask();
   assert.ok(res.isError);
-  assert.match(text(res), /Other backends in ask-kit's config: spare: fake on custom\. Ask the user which one to use, then send the same ask again with backend: "<name>"/);
+  assert.match(text(res), /^ask failed \(also\): custom 402:/);
+  await s.close();
 }
 
-// 4. Revision 2026-07-28: input_required with the form, then the same call with the answer.
-{
-  const { env } = setUp("modern");
-  const child = spawn(process.execPath, SERVE, { env, stdio: ["pipe", "pipe", "inherit"] });
-  const waiting = new Map();
-  let buf = "";
-  let id = 0;
-  child.stdout.on("data", (d) => {
-    buf += d;
-    for (let i; (i = buf.indexOf("\n")) >= 0; ) {
-      const line = buf.slice(0, i);
-      buf = buf.slice(i + 1);
-      if (!line.trim()) continue;
-      const m = JSON.parse(line);
-      waiting.get(m.id)?.(m);
-      waiting.delete(m.id);
-    }
-  });
-  const meta = { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientInfo": { name: "test", version: "0" }, "io.modelcontextprotocol/clientCapabilities": { elicitation: { form: {} } } };
-  const call = (extra = {}) =>
-    new Promise((resolve) => {
-      waiting.set(++id, resolve);
-      child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "ask", arguments: { question: QUESTION }, ...extra, _meta: meta } }) + "\n");
-    });
-  const first = (await call()).result;
-  assert.equal(first.resultType, "input_required", JSON.stringify(first));
-  const [key] = Object.keys(first.inputRequests);
-  assert.equal(key, "backend:broke");
-  assert.equal(first.inputRequests[key].method, "elicitation/create");
-  const second = (await call({ inputResponses: { [key]: { action: "accept", content: { backend: "spare" } } } })).result;
-  assert.ok(!second.isError, JSON.stringify(second));
-  assert.equal(text(second), ANSWER);
-  child.kill();
-}
-
-await broke.close();
-await spare.close();
+await Promise.all([broke.close(), broke2.close(), spare.close()]);
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log("ok");
+process.exit(0);

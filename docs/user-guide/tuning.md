@@ -55,8 +55,7 @@ made earlier in the turn if there was one. A kit that nobody asked but that agen
 pending too. The queue's `signals` leave out asks that were only slow or costly.
 
 Each chain carries what is known of it: `ask`, the journal row of the ask made before it in the turn
-(`answeredBefore: false` when it was still running); `nudged`, when the plugin's hook named a kit
-during it; and, where an enabled kit provides `chain-outcomes`, how the turn and session ended. The
+(`answeredBefore: false` when it was still running); and, where an enabled kit provides `chain-outcomes`, how the turn and session ended. The
 brief's `elsewhere` lists what a kit that provides `kit-findings` found written about this kit in
 notes, lessons and threads; citing one as `{finding: id}` in a record takes it off the list. A source
 that fails is named in the brief.

@@ -1252,6 +1252,7 @@ export function registerAsk(server, ctx) {
           const noData = !!(r.ok && D.provides?.length && NO_DATA.test(r.answer ?? ""));
           if (noData) r.answer = r.answer.replace(NO_DATA, "").trimEnd();
           const cited = r.ok ? await checkCitations(r.answer, D, config, { question, ref: about?.ref }).catch(() => null) : null; // src/citations.mjs
+          if (cited) r.answer = cited.text;
           // Quote markers become the rows the investigator kept, after the citation check, which reads the model's own text.
           const filled = r.ok && r.quotesFrom && quotedIds(r.answer).length ? fillQuotes(r.answer, r.quotesFrom) : null;
           if (filled) r.answer = filled.text;

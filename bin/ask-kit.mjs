@@ -22,7 +22,7 @@
 //   ask-kit uninstall [--dry-run]   remove registrations and what init installed (not your edits)
 //   ask-kit serve [--domain d]   the MCP server agents start (all domains behind one router)
 //   ask-kit warm [folder] [--json]   run the warm-ups (the code map, kits' [warm]) for a folder now
-//   ask-kit plugin build|start|warm|tool|subagent   write the Claude Code plugin's skill copies; its SessionStart, PostToolBatch and SubagentStart hooks
+//   ask-kit plugin build|start|warm|subagent   write the Claude Code plugin's skill copies; its SessionStart and SubagentStart hooks
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -425,9 +425,8 @@ async function plugin(sub) {
   }
   // The async SessionStart hook: starts the warm-ups detached and names what is ready on the next turn.
   if (sub === "warm") return (await import("../src/warm.mjs")).pluginWarmHook();
-  if (sub === "tool") return (await import("../src/nudge.mjs")).runToolHook();
-  if (sub === "subagent") return (await import("../src/nudge.mjs")).runSubagentHook();
-  throw new Error("plugin needs build, start, warm, tool or subagent");
+  if (sub === "subagent") return (await import("../src/when.mjs")).runSubagentHook();
+  throw new Error("plugin needs build, start, warm or subagent");
 }
 
 // ---- warm: what domains and kits declare to run before the first ask (src/warm.mjs) ----

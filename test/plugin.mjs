@@ -16,6 +16,7 @@ fs.mkdirSync(path.join(tmp, ".claude", "plugins"), { recursive: true });
 
 const { pluginFiles, installBundle, claudePlugin } = await import("../src/setup/bundle.mjs");
 const { REGISTER } = await import("../src/setup/register.mjs");
+const { lineOf } = await import("../src/router.mjs");
 
 for (const f of pluginFiles()) {
   const on = path.join(ROOT, f.path);
@@ -29,7 +30,7 @@ for (const p of [...manifest.skills, ...manifest.agents]) assert.ok(fs.existsSyn
 assert.equal(manifest.mcpServers.ask.alwaysLoad, true, "Claude Code loads ask at the start of a session");
 // C3, as Claude Code meets it: the server started by plugin.json's own command, with 45 kits. The tool
 // and the server load upfront, the words Claude Code cuts at 4,096 characters are under that, and
-// the whole says of every enabled kit is in the input schema.
+// every enabled kit has its line in the input schema.
 {
   const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
   const { StdioClientTransport } = await import("@modelcontextprotocol/sdk/client/stdio.js");
@@ -59,9 +60,20 @@ assert.equal(manifest.mcpServers.ask.alwaysLoad, true, "Claude Code loads ask at
   assert.ok(instructions.length < 4096, `the instructions are not cut: ${instructions.length}`);
   const lines = tool.inputSchema.properties.about.description.split("\n");
   for (const [n, text] of Object.entries(says)) {
-    assert.ok(lines.includes(`${n}: ${text}`), `${n}'s says is whole in the input schema`);
+    assert.ok(lines.includes(`${n}: ${lineOf(text)}`), `${n} has its line in the input schema`);
     assert.ok(tool.description.includes(n), `${n} is named in the description`);
   }
+}
+// Each hook of plugin.json runs, and SubagentStart gives a subagent the rule.
+{
+  const { spawnSync } = await import("node:child_process");
+  const hooks = Object.entries(manifest.hooks).flatMap(([event, list]) => list.flatMap((m) => m.hooks.map((h) => ({ event, sub: h.args.at(-1) }))));
+  assert.deepEqual(hooks, [{ event: "SessionStart", sub: "start" }, { event: "SessionStart", sub: "warm" }, { event: "SubagentStart", sub: "subagent" }]);
+  const run = spawnSync(process.execPath, [path.join(ROOT, "bin", "ask-kit.mjs"), "plugin", "subagent"], { input: "{}", encoding: "utf8", env: process.env });
+  assert.equal(run.status, 0, run.stderr);
+  const said = JSON.parse(run.stdout).hookSpecificOutput;
+  assert.equal(said.hookEventName, "SubagentStart");
+  assert.match(said.additionalContext, /Ask when you want an answer[^]*Read it yourself when the text is your work/);
 }
 const market = JSON.parse(fs.readFileSync(path.join(ROOT, ".claude-plugin", "marketplace.json"), "utf8"));
 assert.equal(market.plugins[0].name, manifest.name);

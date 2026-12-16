@@ -40,7 +40,7 @@ manifest and one script. Kits should be at least that easy.
 |---|---|
 | A small loop with a few general tools beat bespoke pipelines | The investigator writes JS over a kit's globals. There is no endpoint per question. |
 | Code instead of chains of tool calls (code mode, programmatic tool calling) | Four calls become one program (already measured in `docs/user-guide/how-it-works.md`) |
-| Skills: the name and description are always loaded, the body only on demand | The caller and the router see only a kit's `says` line. Its instructions, API and scripts load only when a question is routed there. |
+| Skills: the name and description are always loaded, the body only on demand | The router sees only a kit's `says`, and the caller one short line of it. Its instructions, API and scripts load only when a question is routed there. |
 | Agents write their own tools | Drafts become scripts, and scripts become actions (below) |
 | Evals drive every improvement | Every kit ships `bench/questions.json`, and `ask-kit kit test` runs it on each backend |
 | Open formats and marketplaces (MCP, plugins, skills) | A TOML manifest is the contract; kits are discovered by GitHub topic |
@@ -115,7 +115,7 @@ command = ["npm", "ci"]
 | `uses` | Other kits whose sources this kit's REPL also gets |
 | `[[sources]]` | What the REPL can reach. Each one becomes a global with a generated `api.d.ts`. |
 | `acts` | The calls that change things. The install preview lists them, the journal marks them, and they carry the caller's session id. |
-| `reads` | The commands an agent runs by hand to read what the kit answers about (`mike fleet status`). The Claude Code plugin's nudge and `ask-kit gaps` count them as lookups for this kit. |
+| `reads` | The commands an agent runs by hand to read what the kit answers about (`mike fleet status`). `ask-kit gaps` counts them as lookups for this kit. |
 | `instructions`, `scripts`, `bench` | Optional. Without `instructions`, the host writes default instructions from the source kinds. |
 | `[[settings]]` | Asked at setup and kept in the kit's config folder |
 | `[[actions]]` | Scripts callable without a model (below) |
@@ -206,7 +206,7 @@ and `--ref` pins a version. The manifest also names every call that changes some
 | mike kit | Built (2026-11-19): `temet-ai/ask-kit-mike` (private). mike-ask is now a launcher that runs ask-kit's router with the mike kit, `ops` as a kit, `claude-code-docs` and the built-in `code` and `sessions` |
 | Marketplace page | Built (2026-11-19): https://temet-ai.github.io/ask-kit/, from `site/` and the `kits-site` workflow, rebuilt every six hours from the topic |
 | `[[settings]]` `about` | Built (2026-11-19): shown by `kit list` for a missing required setting, in the install preview and on the kits page |
-| Claude Code plugin | Built (2026-11-19): `.claude-plugin/` makes the repository its own marketplace (`ask-kit@temet-ai`); `init` and `setup` skip Claude Code while it is installed. Its PostToolBatch hook (PostToolUse until 2026-11-26) nudges after the third lookup in a row, naming the question the lookups seem to be for, and its SubagentStart hook gives subagents the rule (built 2026-11-20, `src/nudge.mjs`) |
+| Claude Code plugin | Built (2026-11-19): `.claude-plugin/` makes the repository its own marketplace (`ask-kit@temet-ai`); `init` and `setup` skip Claude Code while it is installed. Its SubagentStart hook gives subagents the rule (`src/when.mjs`). A PostToolBatch hook that pointed at `ask` after the third lookup in a row ran from 2026-11-20 and was removed on 2026-12-16: over a week, an `ask` came next after 2.2% of its lines and after 1.4% of like calls without one |
 | Share of asks answered with no model, in `kit test` and `report` | Built (commit a17229c, 2026-11-19): cells per question and `noModel` in `kit test`, bench questions with `do` run as shots, `shots` and `noModelShare` in `ask-kit report` |
 
 ## What changes, in order, with the measure for each

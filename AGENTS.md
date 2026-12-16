@@ -206,8 +206,8 @@ its caller asked for a change (`src/actions.mjs`). Don't add a read-only mode.
 server in each agent's own config. `bundle/` holds the templates `ask-kit init` installs into each
 agent (three skills, the `ask-kit-tuner` agent, the when-to-ask rule), tracked by hash so edited
 files are left alone. `plugin/`, `.claude-plugin/` and `gemini-extension.json` package the same
-things as a Claude Code plugin and a Gemini CLI extension. `src/nudge.mjs` is the plugin's
-PostToolBatch hook, and `src/warm.mjs` its async SessionStart hook, which runs the warm-ups (the
+things as a Claude Code plugin and a Gemini CLI extension. `src/when.mjs` holds the
+words that say when to ask and the plugin's SubagentStart hook, and `src/warm.mjs` its async SessionStart hook, which runs the warm-ups (the
 code map, and any kit's `[warm]` script) in a detached process.
 
 ### Where to read before changing something

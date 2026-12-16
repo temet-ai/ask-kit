@@ -304,6 +304,15 @@ assert.equal(noKit.web.chains, 1);
 assert.equal(noKit.docker, undefined, "a chain started by mail is not demand for a kit");
 assert.equal(r.noKit[0].source, "github", "ranked by sessions x tokens");
 assert.match(formatReport(r), /Coverage: 2 asks against 6 lookup chains/);
+assert.doesNotMatch(formatReport(r), /Not labelled yet/, "no chain has a label: nothing to compare with");
+// Labels: a chain read for a review is no kit's, and the report says what the share comes to with the rest labelled.
+{
+  const kitChains = sc.chains.filter((c) => c.purpose === "to-answer" && c.end !== "ask");
+  const labels = new Map([[kitChains[0].id, "under-review"], [kitChains[1].id, "not-reached"]]);
+  const l = report({ ...sc, chains: sc.chains.map((c) => (labels.has(c.id) ? { ...c, question: "who is on duty?", cause: labels.get(c.id) } : c)) });
+  assert.deepEqual([l.reviewed.questions, l.reviewed.notAQuestion, l.reviewed.unlabelled, l.coverage.byHand], [2, 1, 4, 5]);
+  assert.match(formatReport(l), /Not labelled yet: 4 of the 5 chains by hand\. Of those with a label, 50% were no kit's to answer, so with every chain labelled about 40% of the digging/);
+}
 
 // A second scan reads the cache.
 const again = await scan({ since: "30d" });

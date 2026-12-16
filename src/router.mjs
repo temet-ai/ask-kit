@@ -9,7 +9,7 @@
 // codex or copilot CLI: a word back); else keyword rules.
 // The caller's side speaks protocol revision 2026-07-28 as well as the earlier ones (the v2 server
 // package), so a slow ask can be answered with a task. The domain children stay on SDK 1.x.
-import { McpServer, ProtocolError, ProtocolErrorCode, acceptedContent, inputRequired } from "@modelcontextprotocol/server";
+import { McpServer, ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -19,8 +19,7 @@ import crypto from "node:crypto";
 import os from "node:os";
 import fs from "node:fs";
 import path from "node:path";
-import { CONFIG_FILE, ROOT, STATE_ROOT, VERSION, callerSession, loadConfig, replaceBackend, resolveKey, saveConfig, slug } from "./config.mjs";
-export { replaceBackend } from "./config.mjs";
+import { CONFIG_FILE, ROOT, STATE_ROOT, VERSION, callerSession, loadConfig, resolveKey, slug } from "./config.mjs";
 import { indexDomain, loadDomain } from "./domains.mjs";
 import { API_PRESETS } from "./providers.mjs";
 import { AGY_HOME, agyEnv, agySettings, agyWorkspace } from "./agy.mjs";
@@ -29,6 +28,7 @@ import { NO_DATA_META, capabilityLines, providersOf, ranked, scopeOf, tiesOf, wi
 import { ACTION_META, asksForChange, markReaskOf, matchAction, statusOf } from "./actions.mjs";
 import { CLAUDE_LEAN, claudeSettingsEnv } from "./claude-cli.mjs";
 import { fitsFolder, folderView, markersOf } from "./fits.mjs";
+import { WHEN } from "./when.mjs";
 
 const SERVER = path.join(ROOT, "src", "server.mjs");
 
@@ -55,17 +55,33 @@ const SERVER_INFO = { name: "ask", title: "ask-kit", version: VERSION, websiteUr
 // many characters. It does not cut the input schema.
 const DESCRIPTION_LIMIT = 4096;
 /**
+ * One line of what a domain answers, for the callers: its `says` without the parentheses, cut after the
+ * last whole item that fits. Every request of every session carries these lines, so they are short; the
+ * router model reads the whole `says`.
+ */
+const LINE_MAX = 110;
+export function lineOf(says) {
+  let s = String(says ?? "").replace(/\s+/g, " ").trim();
+  for (let was = null; was !== s; ) s = (was = s).replace(/\s*\([^()]*\)/g, "");
+  if (s.length <= LINE_MAX) return s;
+  const head = s.slice(0, LINE_MAX + 1);
+  const at = Math.max(...[", ", "; ", ": "].map((x) => head.lastIndexOf(x)));
+  const cut = at > 30 ? head.slice(0, at) : head.slice(0, head.lastIndexOf(" "));
+  // A list cut to its first few words says less than the part before it.
+  const list = cut.lastIndexOf(": ");
+  return list > 30 && cut.length - list < 32 ? cut.slice(0, list) : cut;
+}
+/**
  * The words of the `ask` tool: its description (how to call it and the names of what it answers
- * about) and the text of its `about` parameter (the whole `says` of every domain that fits the
- * folder, the names of those that fit other folders, and which domain wins a shared capability).
- * A list of names or aliases that would take the description to the limit moves whole to `about`;
- * nothing is shortened.
+ * about) and the text of its `about` parameter (a line for every domain that fits the folder, the
+ * names of those that fit other folders, and which domain wins a shared capability). A list of names
+ * or aliases that would take the description to the limit moves whole to `about`.
  */
 export function describeAsk({ enabled, elsewhere = [], DOMAINS, aliasLine, capLines, tasks }) {
   const aliasText = aliasLine ? ` (it also takes ${aliasLine})` : "";
   const build = (names, alias) =>
     "Ask a question in plain words and get a short answer with its evidence. A cheap investigator does the digging outside your context, " +
-    "so you pay for one call and the answer. It goes to one of: " +
+    "so you pay for one call and the answer. " + WHEN + " It goes to one of: " +
     (names ? enabled.join(", ") + ` (the \`about\` parameter says what each answers${elsewhere.length ? ", and names more for work in other folders" : ""})` : "the investigators the `about` parameter names and describes") +
     ". Pass `about` to choose yourself" +
     alias +
@@ -79,20 +95,13 @@ export function describeAsk({ enabled, elsewhere = [], DOMAINS, aliasLine, capLi
   const alias = aliasInside ? aliasText : "";
   const description = build(fits(build(true, alias)), alias);
   const about =
-    "Which investigator; left out, the router chooses." +
+    "Which investigator; left out, the router chooses from fuller descriptions than these." +
     (capLines.length ? ` Held by more than one, so the router picks by the agent a question names (first named otherwise): ${capLines.join("; ")}.` : "") +
     (aliasLine && !aliasInside ? ` It also takes ${aliasLine}.` : "") +
-    ` What each answers:\n${enabled.map((n) => `${n}: ${DOMAINS[n].says}`).join("\n")}` +
+    ` What each answers:\n${enabled.map((n) => `${n}: ${lineOf(DOMAINS[n].says)}`).join("\n")}` +
     (elsewhere.length ? `\nThese answer about kinds of folder other than this one; pass one by name when the question is about it: ${elsewhere.join(", ")}.` : "");
   return { description, about };
 }
-// How this caller can show the person a form (MCP elicitation): on revision 2026-07-28 the tool
-// returns input_required and the client sends the ask again with the answer; on earlier revisions
-// the server asks while the call waits. null when the client shows no forms.
-const pickerFor = (server, ctx) => {
-  if (ctx?.mcpReq?.envelope) return ctx.mcpReq.envelope[CLIENT_CAPS]?.elicitation ? { modern: true } : null;
-  return server.server.getClientCapabilities?.()?.elicitation ? { legacy: (form) => ctx.mcpReq.elicitInput(form, { timeout: 600_000, signal: ctx.mcpReq.signal }) } : null;
-};
 const jsonLinesOf = (out) => String(out).split("\n").flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
 const textOf = (out) => (out.content ?? []).map((x) => x.text ?? "").join("\n");
 const acceptsTasks = (ctx) => !!ctx?.mcpReq?.envelope?.[CLIENT_CAPS]?.extensions?.[TASKS_EXT];
@@ -169,9 +178,9 @@ export function taskBoard({ afterMs, onTask = () => {}, onEnd = () => {} }) {
 }
 
 // A backend that refused the ask for its key or account: out of credit, past a key's limit, a bad
-// key, rate limited. `text` is a domain's failed reply, `ask failed (<backend>): <preset> <status>: <body>`
+// key, rate limited, a subscription's weekly or 5-hour limit. `text` is a domain's failed reply, `ask failed (<backend>): <preset> <status>: <body>`
 // (src/ask.mjs). Returns { backend, reason } with the provider's own message, links left out, or null.
-const REFUSED = /\b(usage limit|credit|quota|limit exceeded|rate.?limit|resource.?exhausted|invalid api key|unauthori[sz]ed)\b/i;
+const REFUSED = /\b(usage limit|credits?|quota|limit exceeded|rate.?limit|resource.?exhausted|invalid api key|unauthori[sz]ed|(hit|reached) your [\w -]{0,20}limit)\b/i;
 export function refusalOf(text, list = {}) {
   const m = /^ask failed \(([^)]+)\): ([\s\S]*)$/.exec(String(text ?? "").trim());
   if (!m || !list[m[1]]) return null;
@@ -187,38 +196,23 @@ export function refusalOf(text, list = {}) {
   return { backend, reason: reason || `HTTP ${status}` };
 }
 
-// The other backends a person can pick when `failed` refused: those on another key or account
-// first, then those that share its key (the same limit, so they say they will likely fail too).
+// The backends that can answer instead when `failed` refused: those on another key or account, the
+// subscriptions (agent CLIs) before an API paid by use, each in the config's order; then those that
+// share its key or account (the same limit, so they say they will likely refuse too).
 export function backendChoices(list = {}, failed) {
   const group = (b) => (b?.kind === "api" ? `api|${b.preset}|${b.baseUrl ?? ""}|${JSON.stringify(b.key ?? null)}` : b?.kind);
   const shared = group(list[failed]);
   const what = (b) => (b.kind === "api" ? `${b.model} on ${b.preset ?? "api"}` : `${b.model ?? "default model"} through the ${b.kind}`);
   return Object.entries(list)
     .filter(([n]) => n !== failed)
-    .map(([name, b]) => ({ name, same: group(b) === shared, label: `${name}: ${what(b)}` }))
-    .map((c) => ({ ...c, label: c.same ? `${c.label} (same ${list[c.name].kind === "api" ? "key" : "account"}, likely refused too)` : c.label }))
-    .sort((a, b) => a.same - b.same);
+    .map(([name, b]) => ({ name, same: group(b) === shared, api: b.kind === "api", label: `${name}: ${what(b)}` }))
+    .map((c) => ({ ...c, label: c.same ? `${c.label} (same ${c.api ? "key" : "account"}, likely refused too)` : c.label }))
+    .sort((a, b) => a.same - b.same || a.api - b.api);
 }
-
-// The form a person answers when a backend refused: which backend answers instead, and whether it
-// replaces the refused one from now on.
-const PICK = "backend";
-const pickForm = (refused, choices) => ({
-  message: `${refused.backend} refused this ask: ${refused.reason}. Which model should answer it instead?`,
-  requestedSchema: {
-    type: "object",
-    properties: {
-      backend: { type: "string", title: "Answer with", oneOf: choices.map((c) => ({ const: c.name, title: c.label })), default: choices[0].name },
-      always: { type: "boolean", title: `Use it instead of ${refused.backend} from now on`, description: "Changes ask-kit's config: the default, the router and any kit set to it", default: false },
-    },
-    required: ["backend"],
-  },
-});
-// What a caller that cannot show the form is told: the same choices, for it to put to the person.
-const choicesLine = (refused, choices) =>
-  `\n\nOther backends in ask-kit's config: ${choices.map((c) => c.label).join("; ")}. ` +
-  `Ask the user which one to use, then send the same ask again with backend: "<name>". ` +
-  `To stop using ${refused.backend}, change it in ${CONFIG_FILE} (backends.default, router.backend, and any domain set to it).`;
+// A backend that refused is passed over for this long: its limit does not lift between two asks.
+const REFUSED_FOR_MS = 600_000;
+// What a caller is told when no other backend answered, or when it named the one that refused.
+const choicesLine = (choices) => `\n\nOther backends in ask-kit's config: ${choices.map((c) => c.label).join("; ")}. To use one, send the same ask again with backend: "<name>".`;
 
 // Words that make a question about past work: what a session did, said or decided.
 export const PAST_WORK = /\b(sessions?|we (did|tried|built|said|decided)|discussed|decided|yesterday|last (week|night|time)|earlier|did (i|we|you)|when did|which session|transcripts?)\b/i;
@@ -582,21 +576,9 @@ export async function serveRouter() {
     upAt.set(n, { up, at: Date.now() });
     return up;
   };
-  // `to` replaces `from` in the config (the person ticked "from now on"). Domain servers read the
-  // config when they start, so those running now are retired: the next ask starts them on `to`.
-  // The router's own model is read at start; it changes when the agent restarts.
-  const switchBackend = (from, to) => {
-    try {
-      saveConfig(replaceBackend(loadConfig(), from, to));
-    } catch {
-      return;
-    }
-    for (const [n, p] of children) {
-      children.delete(n);
-      setTimeout(() => p.then((c) => c.close(), () => {}), 900_000).unref();
-    }
-    journal({ switched: { from, to } });
-  };
+  // Backends that refused an ask, with the reason and until when the next asks pass them over.
+  const refusals = new Map();
+  const refusing = (n) => (refusals.get(n)?.until > Date.now() ? refusals.get(n) : null);
   const tails = new Map();
   const inTurn = (root, fn) => {
     const p = (tails.get(root) ?? Promise.resolve()).then(fn, fn);
@@ -628,25 +610,17 @@ export async function serveRouter() {
     const held = ref ? threads.get(ref) : null;
     if (ref && !held)
       return { content: [{ type: "text", text: `ask failed: no ask with the id "${ref}" is kept here (an id is kept for a day).${keptLine()} Send the question without continue, or with continue: true to follow up your last ask.` }], isError: true };
+    const named = backend; // the caller's own choice of backend is kept, refused or not
     if (held) {
       (name = held.domain), (how = "follow-up"), (about = undefined);
       backend ??= held.backend;
     }
-    // The same ask sent again with the person's answer to the backend form (revision 2026-07-28):
-    // the form's key names the backend that refused, the answer the one to use now.
-    const answered = Object.keys(ctx?.mcpReq?.inputResponses ?? {}).find((k) => k.startsWith(`${PICK}:`));
-    if (answered) {
-      const refusedName = answered.slice(PICK.length + 1);
-      const got = acceptedContent(ctx.mcpReq.inputResponses, answered);
-      const list = (loadConfig({ required: false }) ?? config).backends?.list ?? {};
-      if (!got || !list[got.backend]) return { content: [{ type: "text", text: `ask failed (${refusedName}): it refused this ask, and no other backend was chosen.` }], isError: true };
-      backend = got.backend;
-      if (got.always === true) switchBackend(refusedName, got.backend);
-    }
     const root = held?.root ?? job.id;
     let err;
     let shot = null;
+    const cfgNow = loadConfig({ required: false }) ?? config;
     let downNote = "";
+    let switchNote = "";
     if (doWhat) {
       // A shot goes to its kit with no model call: "<kit>.<script>", or "<script>" with `about`,
       // the only kit, or the one kit that has that script.
@@ -662,6 +636,8 @@ export async function serveRouter() {
       (name = owners[0]), (how = "shot");
     } else if (!question.trim()) return { content: [{ type: "text", text: "ask needs `question` (or `do` to run a kit script)." }], isError: true };
     if (!name && cont && last) (name = last), (how = "follow-up");
+    // A follow-up goes back to the backend that answered, which may not be the usual one.
+    if (cont === true && !held && name === last) backend ??= readLast()?.backend;
     if (!name && enabled.length === 1) (name = enabled[0]), (how = "only");
     if (!name) {
       const claimed = byAction(question, loadConfig({ required: false }) ?? config);
@@ -703,7 +679,7 @@ export async function serveRouter() {
       if (best !== name) (resolvedFrom = name), (name = best);
     }
     const acting = act != null ? { act } : {};
-    const args = shot
+    let args = shot
       ? { ...(question.trim() ? { question } : {}), do: shot.script, ...(params ? { params } : {}), ...(backend ? { backend } : {}), ...(timeoutSeconds ? { timeoutSeconds } : {}), ...acting }
       : { question, ...(backend ? { backend } : {}), ...(timeoutSeconds ? { timeoutSeconds } : {}), ...(early === false ? { early: false } : {}), ...(held ? { continue: root } : cont && name === last ? { continue: true } : {}), ...(!held && root ? { thread: root } : {}), ...acting };
     // The ask may already be a task (wait: false, or a router model slower than the delay).
@@ -711,8 +687,22 @@ export async function serveRouter() {
       threads.set(job.id, { domain: name, backend, root, at: new Date().toISOString(), question: question.slice(0, 80), task: job.detached() });
       if (job.detached()) saveThreads();
     }
+    // The ask moved to another backend: a new conversation filed under the same id.
+    const moveTo = (from, to) => {
+      journal({ question: question.slice(0, 500), domain: name, how: "switched", from, backend: to, routeMs: Date.now() - t0 });
+      for (const id of new Set([job.id, root])) if (threads.has(id)) threads.get(id).backend = to;
+      if (job.detached()) saveThreads();
+      remember({ domain: name, how, question: question.slice(0, 500), backend: to });
+      switchNote = `\n\n[${from} refused this ask (${refusals.get(from).reason}), so ${to} answered it${cont ? ", without what your earlier asks found" : ""}]`;
+      const { continue: _, ...rest } = args;
+      args = { ...rest, ...(root ? { thread: root } : {}), backend: to };
+    };
+    const list = cfgNow.backends?.list ?? {};
+    const instead = (failed) => (named ? null : backendChoices(list, failed).find((c) => !c.same && !refusing(c.name)));
     journal({ question: (question || `do ${name}.${shot?.script}`).slice(0, 500), domain: name, how, routeMs: Date.now() - t0, ...(held ? { continues: root } : {}), ...(resolvedFrom ? { resolvedFrom } : {}), ...(shot ? { do: shot.script } : {}), ...(err ? { routeError: err } : {}), ...(actBy ? { act, actBy } : {}) });
-    remember({ domain: name, how, question: (question || "").slice(0, 500) });
+    remember({ domain: name, how, question: (question || "").slice(0, 500), ...(backend ? { backend } : {}) });
+    const usual = backend ?? cfgNow.domains?.[name]?.backend ?? cfgNow.backends?.default;
+    if (!shot && refusing(usual) && instead(usual)) moveTo(usual, instead(usual).name);
     // Pass the investigator's progress (one note per cell) on to the caller, if it asked for it.
     // Once the ask has become a task the call is over, and the same notes become the task's status line.
     const token = ctx?.mcpReq?._meta?.progressToken;
@@ -769,30 +759,26 @@ export async function serveRouter() {
       return out;
       });
       // A backend that refused for its key or account (out of credit, past a limit, a bad key): the
-      // person picks another one, in a form when the client can show one; a caller that cannot show
-      // it is told the choices, to put to the person.
-      const list = (loadConfig({ required: false }) ?? config).backends?.list ?? {};
-      const refused = !shot && out.isError ? refusalOf(textOf(out), list) : null;
-      const choices = refused ? backendChoices(list, refused.backend) : [];
-      if (choices.length) {
-        const form = pickForm(refused, choices);
-        if (job.pick?.modern && !job.detached()) return inputRequired({ inputRequests: { [`${PICK}:${refused.backend}`]: inputRequired.elicit(form) } });
-        const said = job.pick?.legacy ? await job.pick.legacy(form).catch(() => null) : null;
-        const got = said?.action === "accept" && choices.some((c) => c.name === said.content?.backend) ? said.content : null;
-        if (got) {
-          if (got.always === true) switchBackend(refused.backend, got.backend);
-          journal({ question: question.slice(0, 500), domain: name, how: "picked", from: refused.backend, backend: got.backend, always: got.always === true, routeMs: Date.now() - t0 });
-          if (threads.has(job.id)) threads.get(job.id).backend = got.backend;
-          // The chosen backend starts the conversation anew, filed under the same id.
-          const { continue: _, ...rest } = args;
-          out = await turn(() => send(name, { ...rest, ...(root ? { thread: root } : {}), backend: got.backend }));
-        } else out = { ...out, content: [{ type: "text", text: textOf(out) + (said ? "\n\nThe user chose no other backend, so don't ask again." : choicesLine(refused, choices)) }] };
+      // next one that does not refuse answers, unless the caller named the backend itself.
+      for (const tried = new Set(); !shot && out.isError; ) {
+        const refused = refusalOf(textOf(out), list);
+        if (!refused || tried.has(refused.backend)) break;
+        tried.add(refused.backend);
+        refusals.set(refused.backend, { reason: refused.reason, until: Date.now() + REFUSED_FOR_MS });
+        const next = instead(refused.backend);
+        if (!next) {
+          const choices = backendChoices(list, refused.backend);
+          if (choices.length) out = { ...out, content: [{ type: "text", text: textOf(out) + choicesLine(choices) }] };
+          break;
+        }
+        moveTo(refused.backend, next.name);
+        out = await turn(() => send(name, args));
       }
       // The action that answered, kept with the route, so a correction can count against it.
       if (out._meta?.[ACTION_META]) remember({ domain: name, how, question: question.slice(0, 500), action: out._meta[ACTION_META] });
       let text = (out.content ?? []).map((x) => x.text ?? "").join("\n");
       // An answer delivered as a task says how to follow it up by its id: by then another ask may be the last one.
-      text += downNote;
+      text += downNote + (out.isError ? "" : switchNote);
       if (job.detached()) text = text.replaceAll("continue: true", `continue: "${job.id}"`);
       return { ...out, content: [{ type: "text", text: `${text}${!config.footer || ["caller", "only", "shot"].includes(how) ? "" : `\n[routed to ${name} by ${how}]`}` }] };
     } catch (e) {
@@ -817,7 +803,7 @@ export async function serveRouter() {
         // The domains are named in the tool's description and described in its `about` parameter; these words stay the same for every set of kits.
         instructions:
           "One `ask` for questions whose answer you would otherwise dig for; its description names what it answers about, and its `about` parameter says what each of those covers. " +
-          "Call it before a run of searches, reads or lookups whose purpose is to answer a question; read files yourself when you are about to edit them. " +
+          WHEN + " " +
           "It is a conversation: continue: true sends a follow-up to the investigator that answered last, which keeps what it found." +
           (afterMs ? " " + SENT_OFF : ""),
       },
@@ -846,9 +832,8 @@ export async function serveRouter() {
       },
       (input, ctx) => {
         const signal = ctx?.mcpReq?.signal;
-        const pick = pickerFor(server, ctx);
-        if (!afterMs || !acceptsTasks(ctx)) return answer(input, ctx, { signal, task: false, detached: () => false, note() {}, pick });
-        return board.start({ timeoutMs: (input.timeoutSeconds ?? 300) * 1000 + 30_000, signal, after: input.wait === false && !input.do ? 0 : afterMs, run: (job) => answer(input, ctx, { ...job, task: true, pick }) });
+        if (!afterMs || !acceptsTasks(ctx)) return answer(input, ctx, { signal, task: false, detached: () => false, note() {} });
+        return board.start({ timeoutMs: (input.timeoutSeconds ?? 300) * 1000 + 30_000, signal, after: input.wait === false && !input.do ? 0 : afterMs, run: (job) => answer(input, ctx, { ...job, task: true }) });
       },
     );
     // The Tasks extension's two methods; an id this process does not hold is the invalid-params error the extension names.
