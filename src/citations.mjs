@@ -31,9 +31,16 @@ const SOURCES = "claude-code|codex|copilot-cli|gemini-cli|opencode";
 // host.tld:port is not a file: with no folder in it and a domain-like ending, it is left out.
 const HOSTLIKE = /^[\w-]+(\.[\w-]+)*\.(com|org|net|io|dev|ai|co|uk|local|invalid|test|example|localhost)$/i;
 
+// A part of a path may hold a group in brackets or parentheses, as route folders and files do
+// (`app/(tabs)/exercises/[id]/page.tsx`, `pages/[...slug].tsx`); a group holds no slash or colon,
+// so a Markdown link `[text](path:12)` and a citation in parentheses `(path:12)` still start at the path.
+const GROUP = String.raw`\[{1,2}[\w.-]+\]{1,2}|\([\w.-]+\)`;
+const PATH_CITATION = new RegExp(String.raw`(?<![\w/.:@~-])((?:\.{0,2}\/)?(?:[\w@.-]|${GROUP})+(?:\/(?:[\w@.+-]|${GROUP})+)*\.[A-Za-z]\w{0,9}):(\d+)(?:-(\d+))?(?!\d)`, "g");
+const NAMED_PATH = new RegExp(String.raw`(?:(?:[\w@.+-]|${GROUP})+\/)+(?:[\w@.+-]|${GROUP})+\.[A-Za-z]\w{0,9}`, "g");
+
 /** The `path:line` citations in `text`: [{ key, file, from, to }], first mention of each only. */
 export function pathCitations(text) {
-  const re = /(?<![\w/.:@~-])((?:\.{0,2}\/)?[\w@.-]+(?:\/[\w@.+-]+)*\.[A-Za-z]\w{0,9}):(\d+)(?:-(\d+))?(?!\d)/g;
+  const re = new RegExp(PATH_CITATION);
   const out = new Map();
   for (const m of String(text).matchAll(re)) {
     if (!m[1].includes("/") && HOSTLIKE.test(m[1])) continue;
@@ -231,7 +238,7 @@ export async function checkCitations(answer, domain, config, { max = Infinity, b
   let files = null;
   // Every file: a listing cut short would miss the one cited, or take a shared name for the only one.
   const filesOf = () => (files ??= g.repo.files(undefined, { max: Infinity }));
-  const named = new Set(String(text).match(/(?:[\w@.+-]+\/)+[\w@.+-]+\.[A-Za-z]\w{0,9}/g) ?? []);
+  const named = new Set(String(text).match(NAMED_PATH) ?? []);
   // The answer's lines a citation stands in: all of them, so one that means two files is not given either.
   const lines = text.split("\n");
   const said = (c) => lines.filter((l) => l.includes(c.key)).join("\n");

@@ -105,6 +105,14 @@ fs.writeFileSync(path.join(repo, "src/day/lamp.mjs"), "// lamps\nexport function
 assert.equal(await full("`lightLamps` lights them (lamp.mjs:2).\nThe wicks: trimWicks, lamp.mjs:1-2."), "`lightLamps` lights them (src/night/lamp.mjs:2).\nThe wicks: trimWicks, src/day/lamp.mjs:1-2.");
 assert.deepEqual(await short("`lightLamps` is lamp.mjs:2.\n`trimWicks` is lamp.mjs:2."), { checked: 1, failed: 1, failedList: ["lamp.mjs:2"] }, "one citation that means two files");
 assert.deepEqual(await short("The `lamps` are in lamp.mjs:1."), { checked: 1, failed: 1, failedList: ["lamp.mjs:1"] }, "both hold the word: a tie fails");
+// Route folders and files in brackets or parentheses are part of the path, not cut off before it.
+fs.mkdirSync(path.join(repo, "src/app/(beats)/officers/[id]"), { recursive: true });
+fs.writeFileSync(path.join(repo, "src/app/(beats)/officers/[id]/page.mjs"), "// an officer\nexport const rank = 'Captain';\n");
+fs.writeFileSync(path.join(repo, "src/app/(beats)/officers/[...rest].mjs"), "// the rest\n");
+assert.deepEqual(cite.pathCitations("[the page](src/app/(beats)/officers/[id]/page.mjs:2), (src/watch.mjs:2) and `[...rest].mjs:1`").map((c) => c.key), ["src/app/(beats)/officers/[id]/page.mjs:2", "src/watch.mjs:2", "[...rest].mjs:1"], "a Markdown link and parentheses still start at the path");
+assert.deepEqual(await short("The rank is at `src/app/(beats)/officers/[id]/page.mjs:2`; the rest at src/app/(beats)/officers/[...rest].mjs:1."), { checked: 2, failed: 0 }, "bracketed and parenthesised folders resolve");
+assert.equal(await full("The officer page is src/app/(beats)/officers/[id]/page.mjs; its rank is page.mjs:2."), "The officer page is src/app/(beats)/officers/[id]/page.mjs; its rank is src/app/(beats)/officers/[id]/page.mjs:2.", "a path named in full with brackets chooses the shortened one");
+fs.rmSync(path.join(repo, "src/app"), { recursive: true });
 // Past the 2,000 files a listing gives a script, the cited one is still found.
 fs.mkdirSync(path.join(repo, "src/aaa"), { recursive: true });
 for (let i = 0; i < 2100; i++) fs.writeFileSync(path.join(repo, "src/aaa", `f${i}.txt`), "x\n");
