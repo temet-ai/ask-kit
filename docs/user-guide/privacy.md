@@ -10,6 +10,8 @@
   KEY, TOKEN, SECRET or PASSWORD, `"apiKey": "..."`, the password in a `postgres://user:pass@`
   URL and private key blocks ([`src/transcripts/scrub.mjs`](https://github.com/temet-ai/ask-kit/blob/main/src/transcripts/scrub.mjs)).
   Code excerpts are sent as they are; a kit's folder `exclude` keeps credential files out.
+- The image files an investigator passes to `view(path)` (screenshots and frames a kit saved), to
+  the model as images. A backend that reads text only gets the line that names them, not the image.
 - On an API backend, the model's own reasoning from each reply goes back to the same provider
   with that reply on the ask's later calls, as the provider returned it.
 - Picking the domain, when the caller did not name one and no pattern did, is one more short call
@@ -33,7 +35,7 @@ that CLI's service under its own terms, and the sessions appear in its history.
 
 - Under `~/.config/ask-kit/`: the config, the guide for agents and `keys.env`.
 - Under `~/.local/state/ask-kit/`: the journals of every ask and cell (each ask's record says
-  whether it could change things, `act`), REPL snapshots, warm investigator sessions and the
+  whether it could change things, `act`, and each cell's the paths of the images it viewed), REPL snapshots, warm investigator sessions and the
   transcript index. `investigators/slot.N/pid` holds the process id of the ask-kit server whose
   investigator is running, for as long as it runs. The router keeps each routed question, and in
   `router/bench.jsonl` every misrouted question with where it went and where it should have gone.

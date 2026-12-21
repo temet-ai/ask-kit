@@ -430,6 +430,20 @@ kit and seconds, and with the cost and backend when the answer carries a footer
 Use `uses` when the other kit's calls belong in your own cells, and `ask.kit` when a question
 belongs to the other kit's investigator.
 
+## Look at an image from a REPL cell
+
+`view(path)` or `view([paths])` shows PNG, JPEG, GIF and WebP files to the investigator after the
+cell's result, so a kit that saves a screenshot or a frame can look at it and say what it shows:
+
+```js
+const s = await scripts.run("shot", { url, widths: [390] });
+view(s.shots.map((x) => x.path));
+```
+
+It takes up to 6 images in a cell and 20 in an investigation, each at most 8000 px a side and
+3.75 MB, the limits the Claude API sets. A backend that reads text only is told the image was not
+shown. A kit's instructions should not say that the investigator cannot see images.
+
 ## Prove it
 
 ```sh

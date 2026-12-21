@@ -17,6 +17,7 @@ import vm from "node:vm";
 import { pathToFileURL } from "node:url";
 import { rewriteCell } from "./core/rewrite.mjs";
 import { toolkit } from "./core/toolkit.mjs";
+import { makeView } from "./core/view.mjs";
 import { BASICS, full } from "./core/shell.mjs";
 import { buildChains, classify, lookupsOf, shapeOf } from "./gaps.mjs";
 
@@ -67,6 +68,9 @@ const snapshotPath = (id) => path.join(STATE_DIR, `${slug(id)}.snapshot`);
 
 let cellCalls = [];
 let cellScripts = [];
+// Images `view` read in this cell, sent after its text; the count is the investigation's.
+let cellImages = [];
+const viewed = { n: 0 };
 // Whether this investigator may run and change things: `ask` sets ASK_KIT_ACT=1 unless its caller
 // passed act: false. Without it the domain builds its globals read-only and there is no shell.
 const ACT = INNER && process.env.ASK_KIT_ACT === "1";
@@ -196,6 +200,7 @@ function newContext() {
     ...GLOBALS,
     scripts,
     quote,
+    view: (files) => makeView(cellImages, viewed)(files),
     ask: { kit: askKit },
     tk: toolkit,
     ...toolkit,
@@ -344,6 +349,7 @@ async function runCell(code, maxChars, timeoutSeconds) {
   const libChange = await refreshScripts();
   cellCalls = [];
   cellScripts = [];
+  cellImages = [];
   logs = [];
   cellMaxChars = maxChars;
   DOMAIN.beforeCell?.(GLOBALS);
@@ -432,13 +438,15 @@ async function runCell(code, maxChars, timeoutSeconds) {
     error: errorText,
     scripts: cellScripts,
     calls: cellCalls,
+    ...(cellImages.length ? { viewed: cellImages.map((i) => i.path) } : {}),
     snapshot: snap,
     restored: restoreInfo,
   });
   restoreInfo = null;
   const reviews = cellScripts.filter((s) => s.review).map((s) => ({ script: s.name, ...s.review }));
   const meta = { ...(reviews.length ? { [REVIEW_META]: reviews } : {}), ...(errorMessage != null ? { [ERROR_META]: errorMessage } : {}) };
-  return { text: parts.join("\n\n"), isError: !ok, ...(Object.keys(meta).length ? { _meta: meta } : {}) };
+  const images = cellImages.map(({ data, mimeType }) => ({ data, mimeType }));
+  return { text: parts.join("\n\n"), isError: !ok, images, ...(Object.keys(meta).length ? { _meta: meta } : {}) };
 }
 
 function helpText() {
@@ -458,6 +466,9 @@ function helpText() {
       "",
       "Other kits: `await ask.kit(name, question, { continue })` asks another enabled kit's investigator and returns its answer text (with its footer). " +
         "One level only: a kit started this way cannot call ask.kit. An unknown or unavailable name lists the kits that can run. Each call is journaled with the target kit.",
+      "",
+      "Images: `view(path)` or `view([paths])` shows you PNG, JPEG, GIF or WebP files after the cell's result, so you look at a screenshot or frame yourself. " +
+        "Up to 6 in a cell and 20 in an investigation, each at most 8000 px a side and 3.75 MB.",
       "",
       "Typed API:",
       fs.readFileSync(DOMAIN.apiDoc, "utf8"),
@@ -482,7 +493,7 @@ replTool(
     description:
       "Run JavaScript in this session's persistent REPL. Top-level await works. Top-level const/let/var/function/class become session globals that later cells see. " +
       "The last expression's value is returned (strings as-is, other values as JSON), clipped to maxChars with the whole value's shape. " +
-      "Globals: `scripts` (run/list/show/draft ready-made investigations), the domain's own globals, `sh` (any shell command), and toolkit helpers (shape, pick, table, top, groupBy, countBy, sumBy, since). " +
+      "Globals: `scripts` (run/list/show/draft ready-made investigations), the domain's own globals, `sh` (any shell command), `view(path)` (shows you an image file, PNG, JPEG, GIF or WebP, after the result), and toolkit helpers (shape, pick, table, top, groupBy, countBy, sumBy, since). " +
       "Every character returned stays in the conversation, so return the answer, not the data: keep data in variables. Call `help` for the scripts and the typed API.",
     inputSchema: {
       code: z.string().describe("JavaScript to run"),
@@ -493,8 +504,8 @@ replTool(
   async ({ code, maxChars, timeoutSeconds }) => {
     const run = queue.then(() => runCell(code, maxChars ?? DEFAULT_MAX_CHARS, timeoutSeconds ?? 120));
     queue = run.catch(() => {});
-    const { text, isError, _meta } = await run;
-    return { content: [{ type: "text", text }], isError, ...(_meta ? { _meta } : {}) };
+    const { text, isError, images, _meta } = await run;
+    return { content: [{ type: "text", text }, ...images.map((i) => ({ type: "image", ...i }))], isError, ...(_meta ? { _meta } : {}) };
   },
 );
 
