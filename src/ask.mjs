@@ -800,7 +800,9 @@ export function registerAsk(server, ctx) {
           const timeoutSeconds = Math.max(1, Math.min(CELL_MAX_S, Math.floor((leftMs() - 2000) / 1000)));
           try {
             const out = await repl.callTool({ name: "repl", arguments: { code, maxChars: Number.isInteger(maxChars) && maxChars >= 200 ? Math.min(maxChars, 100_000) : 4000, timeoutSeconds } }, undefined, { timeout: timeoutSeconds * 1000 + 5000, signal });
-            const text = out.content.map((c) => c.text).join("\n");
+            // This backend reads text only: an image `view` sent is named, not shown.
+            const shown = out.content.filter((c) => c.type === "image").length;
+            const text = out.content.filter((c) => c.type === "text").map((c) => c.text).join("\n") + (shown ? `\n\n[${shown} image${shown === 1 ? "" : "s"} not shown: this backend reads text only. Say that how it looks needs a model that can see images.]` : "");
             tried.push({ code, text });
             // A source that does not answer (a stopped service, a host that is off) will not come back
             // during the ask: from the second such cell the investigator is told not to wait, and after
