@@ -12,7 +12,7 @@ const MAX_OUT = 8 << 20;
 const DEFAULT_MS = 110_000; // inside a cell's own 120 s
 const SHELL = process.platform === "win32" ? null : fs.existsSync("/bin/bash") ? "/bin/bash" : "/bin/sh";
 // A program started here is nobody's investigator: ask-kit's own variables stay out of its environment.
-const OURS = /^ASK_KIT_(SESSION|CALLER|INHERIT|INNER|ACT|DOMAIN|HELP_IN_PROMPT|FULL_OUTPUT_DIR)$/;
+const OURS = /^ASK_KIT_(SESSION|CALLER|CALLER_CWD|INHERIT|INNER|ACT|DOMAIN|HELP_IN_PROMPT|FULL_OUTPUT_DIR)$/;
 const SECRET_NAME = /KEY|TOKEN|SECRET|PASSW|CREDENTIAL/i;
 
 /** sh("git log -3 | cat", { cwd, timeoutMs }) -> { code, out, err, timedOut? }. Never throws on a non-zero exit; a command that does not end is stopped at timeoutMs and what it printed is returned. */
