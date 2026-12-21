@@ -164,7 +164,7 @@ export function registerAsk(server, ctx) {
   // Child processes never get this session's id, which would make them write into its REPL state.
   const childEnv = (extra = {}) => {
     const env = { ...process.env, ASK_KIT_DOMAIN: domainName, ...(D.childEnv?.() ?? {}) };
-    for (const k of ["ASK_KIT_SESSION", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "CODEX_SESSION_ID", "COPILOT_SESSION_ID", "ASK_KIT_INNER", "ASK_KIT_CALLER", "ASK_KIT_INHERIT", "ASK_KIT_ACT"]) delete env[k];
+    for (const k of ["ASK_KIT_SESSION", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "CODEX_SESSION_ID", "COPILOT_SESSION_ID", "ASK_KIT_INNER", "ASK_KIT_CALLER", "ASK_KIT_INHERIT", "ASK_KIT_ACT", "ASK_KIT_CALLER_CWD"]) delete env[k];
     return { ...env, ...extra };
   };
   // The REPL server's environment for an investigator: inner mode, acting for `caller`, starting
@@ -178,6 +178,8 @@ export function registerAsk(server, ctx) {
     ...(inherit ? { ASK_KIT_INHERIT: inherit } : {}),
     // Acting for the caller: a kit's tools that act (send mail, answer) do it in the caller's name.
     ...(inherit || ownId ? { ASK_KIT_CALLER: SESSION } : {}),
+    // Working for the caller, in the caller's folder; the backend itself runs in the warm folder.
+    ...(inherit || ownId ? { ASK_KIT_CALLER_CWD: process.cwd() } : {}),
     ...(ownId ? { ASK_KIT_SESSION: ownId } : {}),
     // Off when the caller passed act: false, and for the warm session, which works for no caller.
     ASK_KIT_ACT: (inherit || ownId) && acting.getStore()?.act ? "1" : "0",

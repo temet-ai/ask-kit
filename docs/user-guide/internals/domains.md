@@ -243,8 +243,9 @@ tells the agent how to carry it out.
   (`D.field?.()`), add it to the header of `src/domains.mjs` and to
   [the domain API](../reference/domain-api.md).
 - A domain that needs per-project state: set `stateKey`, as `code` does, and pass whatever the
-  child processes need through `childEnv`. The investigator and the REPL server start in a
-  different working directory from the agent.
+  child processes need through `childEnv`. The investigator starts in a different working
+  directory from the agent (the warm folder); the REPL server it starts for a question changes to
+  the agent's folder (`ASK_KIT_CALLER_CWD`) before the domain loads.
 - A new built-in domain: add `domains/<name>/` with `domain.mjs`, `api.d.ts`, `instructions.md`
   and `scripts/`. It must also be offered by setup: the `domains` question in
   `src/setup/questions.mjs` lists only `sessions` and `code`, and the router's keyword fallback

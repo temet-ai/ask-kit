@@ -10,7 +10,7 @@ import { ROOT } from "./config.mjs";
 
 export const MAX_DEPTH = 1;
 const SERVER = path.join(ROOT, "src", "server.mjs");
-const SESSION_VARS = ["ASK_KIT_SESSION", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "CODEX_SESSION_ID", "COPILOT_SESSION_ID", "ASK_KIT_INNER", "ASK_KIT_CALLER", "ASK_KIT_INHERIT", "ASK_KIT_ACT"];
+const SESSION_VARS = ["ASK_KIT_SESSION", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "CODEX_SESSION_ID", "COPILOT_SESSION_ID", "ASK_KIT_INNER", "ASK_KIT_CALLER", "ASK_KIT_INHERIT", "ASK_KIT_ACT", "ASK_KIT_CALLER_CWD"];
 
 // "[kit · backend · 12s · $0.0031]" at the end of an ask's answer.
 export function parseFooter(text) {

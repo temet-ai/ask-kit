@@ -36,6 +36,13 @@ const TRAJECTORIES = CONFIG.journal?.trajectories === true;
 const TRAJECTORY_RESULT_CHARS = 4000;
 const TRAJECTORY_ANSWER_CHARS = 8000;
 const DOMAIN_NAME = process.env.ASK_KIT_DOMAIN || "sessions";
+// An investigator's REPL works in its caller's folder. The backend that starts this server runs in
+// the warm folder, so without this `sh`, relative paths and a kit's `cwd` would all point there.
+if (process.env.ASK_KIT_CALLER_CWD) {
+  try {
+    process.chdir(process.env.ASK_KIT_CALLER_CWD);
+  } catch {}
+}
 const DOMAIN = await loadDomain(DOMAIN_NAME);
 const STATE_DIR = path.join(STATE_ROOT, DOMAIN_NAME, ...(DOMAIN.stateKey ? [slug(DOMAIN.stateKey)] : []));
 // A kit's scripts can come from more than one folder (the host's for its source kind, then its own; later wins).
