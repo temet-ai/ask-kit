@@ -166,7 +166,9 @@ A CLI investigator must work through the REPL and nothing else. Each kind does t
   kit=<domain>; ask=<askId>; asker=<caller session id>`, on every investigator run; a follow-up has
   the `askId` of the ask it continues, and the warm-up has `ask=warm`. It replaces a value from the
   environment or the settings' `env` block, headers for a gateway included. With `isolate: false`
-  Claude Code reads the settings itself, and a value in their `env` block wins over this one.
+  Claude Code reads that block itself, so the header is passed with `--settings` too. The REPL server
+  drops it (`dropOrigin`), so a `claude` that a cell starts does not carry it. The caller's id is
+  `shell-<pid>` for an `ask-kit ask` in a terminal.
 - `--permission-mode bypassPermissions`, so the REPL tools run without a prompt that nobody could
   answer.
 

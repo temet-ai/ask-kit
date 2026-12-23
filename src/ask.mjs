@@ -303,8 +303,11 @@ export function registerAsk(server, ctx) {
   ];
   // `ask`: the ask's id, or "warm", for the header that says who asked.
   async function claudeCall(be, ask, args, timeoutMs, signal) {
-    const env = childEnv({ ...(be.isolate === false ? {} : claudeSettingsEnv()), ...originEnv({ kit: domainName, ask, asker: SESSION }) });
-    const r = await run(be.bin ?? "claude", args, { cwd: WARM_CWD, env, timeoutMs, signal });
+    const origin = originEnv({ kit: domainName, ask, asker: SESSION });
+    const own = be.isolate === false;
+    const env = childEnv({ ...(own ? {} : claudeSettingsEnv()), ...origin });
+    // A run that reads the person's settings takes their `env` block over its own environment; --settings goes above both.
+    const r = await run(be.bin ?? "claude", own ? ["--settings", JSON.stringify({ env: origin }), ...args] : args, { cwd: WARM_CWD, env, timeoutMs, signal });
     try {
       return JSON.parse(r.out);
     } catch {

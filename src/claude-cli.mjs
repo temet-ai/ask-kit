@@ -16,7 +16,12 @@ export const CLAUDE_LEAN = ["--tools", "", "--setting-sources", "", "--disable-s
  */
 export function originEnv({ kit, ask, asker }) {
   const field = (v) => String(v).replace(/[^\x21-\x3a\x3c-\x7e]+|;/g, "-");
-  return { ANTHROPIC_CUSTOM_HEADERS: `x-session-origin: launcher=ask_kit; kit=${field(kit)}; ask=${field(ask)}; asker=${field(asker)}` };
+  return { ANTHROPIC_CUSTOM_HEADERS: `${LAUNCHED}; kit=${field(kit)}; ask=${field(ask)}; asker=${field(asker)}` };
+}
+const LAUNCHED = "x-session-origin: launcher=ask_kit";
+/** Takes that header out of `env`: in the investigator's REPL, so a claude started there is not taken for the investigator. */
+export function dropOrigin(env) {
+  if (env.ANTHROPIC_CUSTOM_HEADERS?.startsWith(LAUNCHED)) delete env.ANTHROPIC_CUSTOM_HEADERS;
 }
 
 // Skipping the settings files also skips their `env` block, which can hold what the CLI needs to
