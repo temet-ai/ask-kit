@@ -9,6 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { fakeBackend } from "./fixtures/shot-kit/fake-backend.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ask-kit-view-not-shown-")));
@@ -25,10 +26,14 @@ png.writeUInt32BE(390, 16);
 png.writeUInt32BE(844, 20);
 const shot = path.join(tmp, "price-list.png");
 fs.writeFileSync(shot, png);
+// Taller than an image may be where it is shown.
+png.writeUInt32BE(9000, 20);
+const tall = path.join(tmp, "whole-page.png");
+fs.writeFileSync(tall, png);
 
 // The cells each stand-in runs: view as the last value, view before other work, a file that is not
 // there, and a plain one. What the REPL sent back goes to <name>.json, with the prompt it was given.
-const CELLS = [`view(${JSON.stringify(shot)})`, `view([${JSON.stringify(shot)}, ${JSON.stringify(shot)}]); 6 * 7`, `view(${JSON.stringify(path.join(tmp, "missing.png"))})`, "6 * 7"];
+const CELLS = [`view(${JSON.stringify(shot)})`, `view([${JSON.stringify(shot)}, ${JSON.stringify(shot)}]); 6 * 7`, `view(${JSON.stringify(path.join(tmp, "missing.png"))})`, "6 * 7", `view(Array(7).fill(${JSON.stringify(tall)}))`];
 const standIn = (name, body) => {
   const file = path.join(tmp, `${name}-fake.mjs`);
   fs.writeFileSync(
@@ -65,9 +70,10 @@ const claude = standIn(
   `if (a.includes("--resume")) await dig(JSON.parse(fs.readFileSync(opt("--mcp-config"), "utf8")).mcpServers.repl, "");
 console.log(JSON.stringify({ session_id: "s", result: "done", is_error: false, total_cost_usd: 0, num_turns: 1, usage: {} }));`,
 );
+const chat = await fakeBackend([{ code: CELLS[0] }, { answer: "It cannot be seen here." }, { answer: "Nor here." }]);
 fs.writeFileSync(
   path.join(config, "config.json"),
-  JSON.stringify({ version: 1, sources: [], backends: { default: "hydrogen", list: { hydrogen: { kind: "agy-cli", bin: agy, model: "gemini-4-hydrogen-low" }, haiku: { kind: "claude-cli", bin: claude, model: "haiku" } } }, domains: { watch: {} } }),
+  JSON.stringify({ version: 1, sources: [], backends: { default: "hydrogen", list: { hydrogen: { kind: "agy-cli", bin: agy, model: "gemini-4-hydrogen-low" }, haiku: { kind: "claude-cli", bin: claude, model: "haiku" }, chat: chat.backend } }, domains: { watch: {} } }),
 );
 
 async function askOn(backend, extra = {}) {
@@ -87,7 +93,7 @@ const NOT_SHOWN = /\[1 image not shown: this backend reads text only\./;
 // 1. agy: no image is sent, and every cell that asked for one says so.
 await askOn("hydrogen");
 const onAgy = heard("agy");
-const [last, middle, missing, plain] = onAgy.said;
+const [last, middle, missing, plain, many] = onAgy.said;
 assert.equal(types(last), "text", `agy was sent ${types(last)}, and told: ${last.content[0].text}`);
 assert.match(last.content[0].text, NOT_SHOWN);
 assert.ok(last.content[0].text.includes(`[not shown: ${shot} (390x844)]`), "view's own result says so too, for a script that reads it");
@@ -96,6 +102,8 @@ assert.equal(types(middle), "text");
 assert.match(middle.content[0].text, /^42\n[\s\S]*\[2 images not shown: /, "also when view's result is not the cell's");
 assert.ok(missing.isError, "a file that is not there is still an error");
 assert.doesNotMatch(plain.content[0].text, /not shown/);
+assert.ok(!many.isError && /\[7 images not shown: /.test(many.content[0].text), "no limit sends it off to crop or split what cannot be shown");
+assert.match(last.content[0].text, /Use the kit's own way to have an image looked at, if it has one/);
 assert.match(onAgy.prompt, /Images: this backend reads text only/, "the prompt says so before the first try");
 assert.doesNotMatch(onAgy.prompt, /shows you PNG/);
 assert.doesNotMatch(onAgy.tool, /shows you an image/);
@@ -109,6 +117,16 @@ assert.equal(types(onClaude.said[0]), "text,image");
 assert.match(onClaude.said[0].content[0].text, /showing 1 image/);
 assert.doesNotMatch(onClaude.said[0].content[0].text, /not shown/);
 assert.match(onClaude.tool, /shows you an image/);
+assert.ok(onClaude.said[4].isError, "the limits hold where images are shown");
+
+// 3. The chat API: the image is dropped by ask-kit itself, which says so. The prompt is the same
+//    whether an agy investigator started the ask or not.
+await askOn("chat");
+await askOn("chat", { ASK_KIT_VIEW: "0" });
+const [direct, answered, viaAgy] = chat.requests;
+assert.match(answered.messages.at(-1).content, NOT_SHOWN);
+assert.equal(viaAgy.messages[0].content, direct.messages[0].content);
+chat.close();
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log("ok");

@@ -132,7 +132,7 @@ general version. It needs no mike and no server.
 
 ## What it stores and sends
 
-It sends your question, and the excerpts and images the investigator reads, to the model you chose, with
+It sends your question, and the excerpts and images the investigator reads (images only through a backend that passes them on), to the model you chose, with
 that model's own reasoning on each later call of the ask (and, for
 a slow ask, to the second backend you set with `escalate` or `hedge`). A question that names no
 investigator also goes, with the working directory and what each investigator answers, to the

@@ -62,8 +62,9 @@ const HELP_IN_PROMPT = process.env.ASK_KIT_HELP_IN_PROMPT === "1";
 // (agy). `fullOutput(file)` returns such a file's text; it opens nothing outside the folder.
 const FULL_OUTPUT_DIR = process.env.ASK_KIT_FULL_OUTPUT_DIR || null;
 // "0" when the client drops the images a tool returns and does not say so (agy saves them to a
-// file): none is sent, and the cell says they were not shown.
-const SHOWS_IMAGES = process.env.ASK_KIT_VIEW !== "0";
+// file): none is sent, and the cell says they were not shown. It is about this investigator's REPL, not
+// about a kit's server that ask.kit starts from it.
+const SHOWS_IMAGES = !(INNER && process.env.ASK_KIT_VIEW === "0");
 function fullOutput(file) {
   const want = String(file).startsWith("file://") ? new URL(String(file)).pathname : String(file);
   const dir = fs.realpathSync(FULL_OUTPUT_DIR);

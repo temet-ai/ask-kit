@@ -44,7 +44,7 @@ such as `repo` and `history`.
 
 The REPL's globals in [`newContext`](https://github.com/temet-ai/ask-kit/blob/main/src/server.mjs)
 are the domain's own, `scripts`, `tk`, the toolkit helpers, `console`, `view` (an image file shown
-to the model with the cell's result) and `ask`. Only
+to the model with the cell's result, where the backend passes images on) and `ask`. Only
 `ask.kit(name, question, { continue })` is there to reach a model. It asks another enabled kit's
 investigator, a whole investigation with its own REPL and backend, and returns that kit's answer
 text. Nothing in ask-kit lets a program call a model on a slice of the data the way an RLM does.
