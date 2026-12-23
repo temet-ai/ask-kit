@@ -221,6 +221,9 @@ default `labeller` use `CLAUDE_LEAN` too.
   folder, and the prompt tells the investigator to read the whole output rather than answer from
   the preview. Before this, 11 results in nine real asks lost their middle, and two asks answered
   straight after one.
+- agy saves an image that a tool returns to a file under `brain/` and shows the model nothing
+  (measured 2026-12-22), and its file tools are denied. So its REPL runs with `ASK_KIT_VIEW=0`:
+  `view` sends no image, and the cell and the prompt say that it was not shown.
 - `--agent ask-kit`, `--settings` (`toolPermission: "always-proceed"`, `mcp(repl/*)` allowed;
   `command`, `unsandboxed`, file and URL tools denied; `useG1Credits: false`, so an ask never
   spends AI credits once the plan's quota is used up), `--disable-slash-commands` and

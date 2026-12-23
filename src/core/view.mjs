@@ -60,8 +60,14 @@ export function readImage(file) {
   return { path: full, mimeType: type.mime, data: buf.toString("base64"), width, height, bytes: stat.size };
 }
 
-/** The REPL's `view`: reads each image into `shown` and returns a line naming them. */
-export function makeView(shown, counter) {
+/** What the investigator is told when its backend does not pass on the `n` images a cell viewed. */
+export const notShown = (n) => `[${n} image${n === 1 ? "" : "s"} not shown: this backend reads text only. Say that how it looks needs a model that can see images.]`;
+
+/**
+ * The REPL's `view`: reads each image into `shown` and returns a line naming them. `shows: false`: the
+ * backend drops images, so the line says they were not shown, and they do not count as seen.
+ */
+export function makeView(shown, counter, { shows = true } = {}) {
   return function view(files) {
     const list = (Array.isArray(files) ? files : [files]).flat();
     if (!list.length) throw new Error('view takes a file path or a list of them: view("shots/home-390.png")');
@@ -69,7 +75,9 @@ export function makeView(shown, counter) {
     if (counter.n + list.length > VIEW_PER_SESSION) throw new Error(`view has shown ${counter.n} images in this investigation and takes at most ${VIEW_PER_SESSION}: answer from the ones you have seen`);
     const imgs = list.map(readImage);
     shown.push(...imgs);
+    const names = imgs.map((i) => `${i.path} (${i.width}x${i.height})`).join(", ");
+    if (!shows) return `[not shown: ${names}]`;
     counter.n += imgs.length;
-    return `[showing ${imgs.length} image${imgs.length === 1 ? "" : "s"} after this result: ${imgs.map((i) => `${i.path} (${i.width}x${i.height})`).join(", ")}]`;
+    return `[showing ${imgs.length} image${imgs.length === 1 ? "" : "s"} after this result: ${names}]`;
   };
 }

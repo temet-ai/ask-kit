@@ -17,7 +17,7 @@ import vm from "node:vm";
 import { pathToFileURL } from "node:url";
 import { rewriteCell } from "./core/rewrite.mjs";
 import { toolkit } from "./core/toolkit.mjs";
-import { makeView } from "./core/view.mjs";
+import { makeView, notShown } from "./core/view.mjs";
 import { BASICS, full } from "./core/shell.mjs";
 import { buildChains, classify, lookupsOf, shapeOf } from "./gaps.mjs";
 
@@ -61,6 +61,9 @@ const HELP_IN_PROMPT = process.env.ASK_KIT_HELP_IN_PROMPT === "1";
 // Set by a client that shows a long tool result only in part and saves it whole in this folder
 // (agy). `fullOutput(file)` returns such a file's text; it opens nothing outside the folder.
 const FULL_OUTPUT_DIR = process.env.ASK_KIT_FULL_OUTPUT_DIR || null;
+// "0" when the client drops the images a tool returns and does not say so (agy saves them to a
+// file): none is sent, and the cell says they were not shown.
+const SHOWS_IMAGES = process.env.ASK_KIT_VIEW !== "0";
 function fullOutput(file) {
   const want = String(file).startsWith("file://") ? new URL(String(file)).pathname : String(file);
   const dir = fs.realpathSync(FULL_OUTPUT_DIR);
@@ -207,7 +210,7 @@ function newContext() {
     ...GLOBALS,
     scripts,
     quote,
-    view: (files) => makeView(cellImages, viewed)(files),
+    view: (files) => makeView(cellImages, viewed, { shows: SHOWS_IMAGES })(files),
     ask: { kit: askKit },
     tk: toolkit,
     ...toolkit,
@@ -428,6 +431,7 @@ async function runCell(code, maxChars, timeoutSeconds) {
     );
     seen.result = resultText;
   } else seenCells.set(key, { n: 1, result: resultText });
+  if (cellImages.length && !SHOWS_IMAGES) parts.push(notShown(cellImages.length));
   if (snap?.dropped?.length) parts.push(`[not kept across restarts: ${snap.dropped.join(", ")}]`);
   parts.push(`[${ms} ms, ${cellCalls.length} call${cellCalls.length === 1 ? "" : "s"}]`);
 
@@ -445,18 +449,18 @@ async function runCell(code, maxChars, timeoutSeconds) {
     error: errorText,
     scripts: cellScripts,
     calls: cellCalls,
-    ...(cellImages.length ? { viewed: cellImages.map((i) => i.path) } : {}),
+    ...(cellImages.length && SHOWS_IMAGES ? { viewed: cellImages.map((i) => i.path) } : {}),
     snapshot: snap,
     restored: restoreInfo,
   });
   restoreInfo = null;
   const reviews = cellScripts.filter((s) => s.review).map((s) => ({ script: s.name, ...s.review }));
   const meta = { ...(reviews.length ? { [REVIEW_META]: reviews } : {}), ...(errorMessage != null ? { [ERROR_META]: errorMessage } : {}) };
-  const images = cellImages.map(({ data, mimeType }) => ({ data, mimeType }));
+  const images = SHOWS_IMAGES ? cellImages.map(({ data, mimeType }) => ({ data, mimeType })) : [];
   return { text: parts.join("\n\n"), isError: !ok, images, ...(Object.keys(meta).length ? { _meta: meta } : {}) };
 }
 
-function helpText() {
+function helpText({ images = SHOWS_IMAGES } = {}) {
   const g = vm.runInContext("globalThis", context);
   const list = scripts
     .list()
@@ -474,8 +478,11 @@ function helpText() {
       "Other kits: `await ask.kit(name, question, { continue })` asks another enabled kit's investigator and returns its answer text (with its footer). " +
         "One level only: a kit started this way cannot call ask.kit. An unknown or unavailable name lists the kits that can run. Each call is journaled with the target kit.",
       "",
-      "Images: `view(path)` or `view([paths])` shows you PNG, JPEG, GIF or WebP files after the cell's result, so you look at a screenshot or frame yourself. " +
-        "Up to 6 in a cell and 20 in an investigation, each at most 8000 px a side and 3.75 MB.",
+      images
+        ? "Images: `view(path)` or `view([paths])` shows you PNG, JPEG, GIF or WebP files after the cell's result, so you look at a screenshot or frame yourself. " +
+          "Up to 6 in a cell and 20 in an investigation, each at most 8000 px a side and 3.75 MB."
+        : "Images: this backend reads text only, so `view(path)` cannot show you one, and nothing you call it on has been seen. " +
+          "Use the kit's own way to have an image looked at, if it has one; if not, say that how it looks needs a model that can see images.",
       "",
       "Typed API:",
       fs.readFileSync(DOMAIN.apiDoc, "utf8"),
@@ -500,7 +507,9 @@ replTool(
     description:
       "Run JavaScript in this session's persistent REPL. Top-level await works. Top-level const/let/var/function/class become session globals that later cells see. " +
       "The last expression's value is returned (strings as-is, other values as JSON), clipped to maxChars with the whole value's shape. " +
-      "Globals: `scripts` (run/list/show/draft ready-made investigations), the domain's own globals, `sh` (any shell command), `view(path)` (shows you an image file, PNG, JPEG, GIF or WebP, after the result), and toolkit helpers (shape, pick, table, top, groupBy, countBy, sumBy, since). " +
+      "Globals: `scripts` (run/list/show/draft ready-made investigations), the domain's own globals, `sh` (any shell command), " +
+      (SHOWS_IMAGES ? "`view(path)` (shows you an image file, PNG, JPEG, GIF or WebP, after the result), " : "") +
+      "and toolkit helpers (shape, pick, table, top, groupBy, countBy, sumBy, since). " +
       "Every character returned stays in the conversation, so return the answer, not the data: keep data in variables. Call `help` for the scripts and the typed API.",
     inputSchema: {
       code: z.string().describe("JavaScript to run"),
@@ -555,9 +564,9 @@ if (!INNER) {
     domain: DOMAIN,
     STATE_DIR,
     SESSION,
-    helpText: async () => {
+    helpText: async (o) => {
       await refreshScripts();
-      return helpText().library;
+      return helpText(o).library;
     },
     fingerprintFiles: () => [
       path.join(ROOT, "src", "server.mjs"),

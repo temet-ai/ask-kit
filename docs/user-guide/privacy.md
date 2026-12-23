@@ -11,7 +11,8 @@
   URL and private key blocks ([`src/transcripts/scrub.mjs`](https://github.com/temet-ai/ask-kit/blob/main/src/transcripts/scrub.mjs)).
   Code excerpts are sent as they are; a kit's folder `exclude` keeps credential files out.
 - The image files an investigator passes to `view(path)` (screenshots and frames a kit saved), to
-  the model as images. A backend that reads text only gets the line that names them, not the image.
+  the model as images. A backend that reads text only, or `agy-cli`, which drops them, gets the line
+  that names them, not the image.
 - On an API backend, the model's own reasoning from each reply goes back to the same provider
   with that reply on the ask's later calls, as the provider returned it.
 - Picking the domain, when the caller did not name one and no pattern did, is one more short call
