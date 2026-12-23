@@ -21,6 +21,11 @@
 - On a `claude-cli` backend, the investigator, the router and the labeller send ask-kit's own
   system prompt in place of Claude Code's, and leave out your CLAUDE.md, rules, skills, hooks and
   plugins. A backend with `isolate: false` sends them as Claude Code normally does.
+- On a `claude-cli` backend, each request of the investigator carries one header that says what
+  started it: `x-session-origin: launcher=ask_kit; kit=<domain>; ask=<ask id>; asker=<id of the
+  session that asked>`, with `ask=warm` for the warm-up. It goes where Claude Code sends its
+  requests (Anthropic, or the gateway or proxy you set), so a tool that keeps those requests can
+  tell an investigator from a session of yours.
 - When you set `escalate` or `hedge` in the config, a slow ask also goes to that second backend:
   the question, and for `escalate` the code of the cells already run with the start of each
   result. A backend's `body` fields go with each of its requests.

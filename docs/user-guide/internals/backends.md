@@ -162,6 +162,11 @@ A CLI investigator must work through the REPL and nothing else. Each kind does t
 - `claudeSettingsEnv` passes the `env` block of `~/.claude/settings.json` (or
   `$CLAUDE_CONFIG_DIR/settings.json`) as environment variables, without `CLAUDE_CODE_PLUGIN_DIRS`,
   since skipping the settings files drops it too and a proxy or CA file set there is still needed.
+- `originEnv` sets `ANTHROPIC_CUSTOM_HEADERS` to one header, `x-session-origin: launcher=ask_kit;
+  kit=<domain>; ask=<askId>; asker=<caller session id>`, on every investigator run; a follow-up has
+  the `askId` of the ask it continues, and the warm-up has `ask=warm`. It replaces a value from the
+  environment or the settings' `env` block, headers for a gateway included. With `isolate: false`
+  Claude Code reads the settings itself, and a value in their `env` block wins over this one.
 - `--permission-mode bypassPermissions`, so the REPL tools run without a prompt that nobody could
   answer.
 

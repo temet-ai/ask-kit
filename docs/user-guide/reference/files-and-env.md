@@ -185,6 +185,7 @@ If none of the session variables is set, the caller's id is `client-<pid of the 
 | Variable | Meaning |
 |---|---|
 | `MCP_TOOL_TIMEOUT` | The calling agent's tool timeout in milliseconds, when it sets one. An ask ends 15 seconds before it. ask-kit never sets it. |
+| `ANTHROPIC_CUSTOM_HEADERS` | Set by ask-kit for each `claude-cli` investigator, in place of any value there: the `x-session-origin` header that names the kit, the ask and the session that asked. |
 | `ASK_KIT_DEBUG` | Any value: the Ollama path writes each reply, cut short, to stderr. |
 
 ### Keys and services
