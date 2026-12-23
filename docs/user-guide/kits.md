@@ -353,9 +353,25 @@ Angua is on duty at Cable Street (scripts.run duty).
 [watch · fake · early · 0s]
 ```
 
-`ask` with `continue: true` then returns the rest of that run, waiting for it if it has not
-finished, with the line `[the rest of your earlier question; ...]`. A run sends at most one early
-answer. It works with `api` backends only. `ask-kit ask` from a shell passes `early: false`,
+The next `ask` with `continue: true` waits for that run if it has not finished, puts its own
+question to the same conversation, and returns both: the answer to what it asked, then the rest of
+the earlier one.
+
+```
+The Watch House door is oak.
+
+[the rest of your earlier question, "who is on duty at Cable Street, and who else is on duty?":]
+
+Angua is on duty at Cable Street; Pseudopolis Yard has Sam Vimes and Carrot Ironfoundersson.
+```
+
+To get only the rest, send the same question again or say `the rest` (also `more`, `continue`,
+`go on`): that costs no further model call and ends with `[the rest of your earlier question; ...]`.
+The wait comes off the follow-up's own time limit. When it leaves under 20 seconds, the rest comes
+back alone with a line saying to send the new question again. If the earlier run failed after its
+early answer, the new question is still answered, and the reply says what went wrong.
+
+A run sends at most one early answer. It works with `api` backends only. `ask-kit ask` from a shell passes `early: false`,
 because the process ends with its reply; any caller can pass `early: false` for a single
 complete answer. The first journal row has `early: true` and `partial: true`; the finished run's
 row has `earlyMs`.

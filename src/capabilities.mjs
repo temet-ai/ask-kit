@@ -13,6 +13,8 @@ import { findKit, readManifest } from "./kits.mjs";
 const NAME = /^[a-z][a-z0-9-]*$/;
 // The key in an ask result's _meta saying the provider held nothing for the question (src/ask.mjs).
 export const NO_DATA_META = "ask-kit/noData";
+// The key saying the result's last part is the rest of an earlier ask that had answered early (src/ask.mjs).
+export const REST_META = "ask-kit/rest";
 
 // The agents a question can name, as `covers` spells them.
 export const AGENT_WORDS = {

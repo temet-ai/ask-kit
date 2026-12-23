@@ -184,6 +184,7 @@ the investigator that finished last. To follow up on a particular ask, pass its 
 |---|---|
 | Where it goes | To the domain and backend that took that ask, and the conversation that investigator held, whatever was asked in between. `about` is ignored. |
 | An ask still running | The follow-up waits for it to end, then goes to the same investigator. |
+| An ask that answered early | The follow-up waits for the rest of it, then its own question is answered in the same conversation. The reply holds that answer first, then the rest. See [Get an early answer](../kits.md#get-an-early-answer). |
 | A slow follow-up | It becomes a task with an id of its own. That id and the first one both reach the conversation. |
 | The bracketed lines | An answer delivered as a task says `continue: "<its id>"` where an answer in the call says `continue: true`. |
 | How long an id works | A day. The router keeps the ids in `<STATE_ROOT>/router/threads-<caller>.json`, so one still works after the agent restarts its `ask` server. |
@@ -276,6 +277,8 @@ of the answer, and `isError` stays `false`.
 | `[stopped at ... after <N> cells, with nothing it could report]` | It ran out and the closing call returned nothing. |
 | `[not finished: ask again with continue: true to carry on from here]` | Added to every partial answer. |
 | `[answered near the time limit: if something is missing, ask again with continue: true]` | It answered with under 30 seconds left, or within two calls of the repeat stop. |
+| `[partial: more is coming: ask again with continue: true]` | An early answer: the investigation carries on. |
+| `[the rest of your earlier question, "<question>":]` | What follows is the rest of an ask that answered early. The text before it answers what you asked now. |
 
 ## Errors
 

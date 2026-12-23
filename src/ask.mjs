@@ -27,7 +27,7 @@ import { AGY_OVERFLOW, agyEnv, agySettings, agyWorkspace, eager, realHome } from
 import { ollamaChat, OLLAMA_DEFAULT_CTX } from "./ollama.mjs";
 import { parseDo, runShot, shotFooter } from "./shots.mjs";
 import { checkCitations } from "./citations.mjs";
-import { NO_DATA_META } from "./capabilities.mjs";
+import { NO_DATA_META, REST_META } from "./capabilities.mjs";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { ACTION_META, SHADOW_EVERY, asksForChange, logRun, logShadow, matchAction, noteQuestion, openerFor, runCount, shapeProblem, statusOf } from "./actions.mjs";
 import { kitProfile } from "./report.mjs";
@@ -65,6 +65,16 @@ export const cliLimitMs = (timeoutMs, clientMs = 0) => {
   const own = timeoutMs + RESERVE_MS - CLI_MARGIN_MS;
   return clientMs ? Math.max(1000, Math.min(own, clientMs - CLI_MARGIN_MS)) : own;
 };
+// A follow-up to an ask that answered early waits for that run first, and the wait comes off its own
+// limit: the caller's client counts from the call. With less than this left it is not started.
+const FOLLOW_UP_MIN_MS = 20_000;
+/** What a follow-up's limit leaves once it has waited `waitedMs`; 0 when that is too little to answer in. */
+export const followUpMs = (limitMs, waitedMs) => (limitMs - waitedMs < Math.min(FOLLOW_UP_MIN_MS, limitMs / 2) ? 0 : limitMs - waitedMs);
+// A follow-up that asks for nothing new, only for what is still to come of `earlier`: that question
+// again, or one of these phrases and no more. Anything else is a question of its own.
+const REST_WORDS = /^(?:(?:please|ok|okay|and|now|yes)[ ,]+)*(?:(?:give|send|show|tell) me )?(?:(?:the )?(?:rest|remainder)(?: of (?:it|that|(?:the|your|that) (?:earlier |first |last )?(?:answer|question)))?|more|continue|go on|go ahead|carry on|keep going)(?:[ ,]+please)?$/;
+const plain = (s) => String(s ?? "").toLowerCase().replace(/\s+/g, " ").replace(/[\s.!?…]+$/, "").trim();
+export const onlyTheRest = (question, earlier) => plain(question) === plain(earlier) || REST_WORDS.test(plain(question));
 const stoppedAtLimit = (b, r) => `${b} was stopped at the time limit before it answered. Ask again with a narrower question, or raise timeoutSeconds if the client allows it.`;
 // No step limit: time is the budget. With this much left the investigator is told to answer.
 const WRAP_MS = 30_000;
@@ -1131,7 +1141,7 @@ export function registerAsk(server, ctx) {
         params: z.record(z.string(), z.any()).optional().describe("The shot script's parameters"),
         backend: z.enum(NAMES).optional(),
         continue: z.union([z.boolean(), z.string()]).optional().describe("true: ask the same investigator as your last question on this backend, so it keeps what it found. An ask's id (its `thread`): ask the investigator of that ask"),
-        early: z.boolean().optional().describe("Let the investigator send the main fact before it finishes (default true); continue: true then collects the rest"),
+        early: z.boolean().optional().describe("Let the investigator send the main fact before it finishes (default true); the next continue: true brings the rest, with the answer to what it asks"),
         timeoutSeconds: z.number().int().min(30).max(900).optional().describe("Default 300"),
         act: z.boolean().optional().describe("false: read-only, for a caller that may change nothing: no shell, no writes, none of a kit's acts. Left out, the investigator may run anything, or keeps the act of the ask it continues"),
         thread: z.string().max(80).optional().describe("An id to keep this ask under (the router's), so a later continue: \"<id>\" reaches it"),
@@ -1221,27 +1231,48 @@ export function registerAsk(server, ctx) {
           fell = { action: action.name, why, ...(run.off ? { turnedOff: run.off } : {}) };
         }
       }
-      // A follow-up to an ask that answered early collects the rest of that run first.
+      // A client drops a call at its own tool timeout and the answer is lost; finish before it.
+      const clientMs = Number(process.env.MCP_TOOL_TIMEOUT) || 0;
+      let timeoutMs = Math.max(20_000, Math.min(timeoutSeconds * 1000, clientMs ? clientMs - RESERVE_MS : Infinity));
+      // A follow-up to an ask that answered early waits for the rest of that run, then its question
+      // goes to the same conversation, and the reply holds both: its answer, then the rest.
+      let rest = "";
+      let lead = "";
       if (cont && pending.has(waitKey)) {
         const held = pending.get(waitKey);
         const out = await held.run;
-        for (const [k, v] of pending) if (v === held) pending.delete(k);
-        // The run filed its conversation under its own id; this call's id reaches it too.
-        const rec = (held.thread ? readJson(threadFile(held.thread)) : readJson(lastFile))[backend];
-        if (rec && thread && thread !== held.thread) writeLast(backend, rec);
         const text = (out.content ?? []).map((c) => c.text).join("\n");
-        return { ...out, content: [{ type: "text", text: `${text}\n\n[the rest of your earlier question; to ask something new of it, send that with continue: true]` }] };
+        timeoutMs = followUpMs(timeoutMs, Date.now() - started);
+        const only = onlyTheRest(question, held.question);
+        // A caller that cancelled while it waited gets nothing, so the rest stays for its next follow-up.
+        if (!extra?.signal?.aborted) for (const [k, v] of pending) if (v === held) pending.delete(k);
+        if (only || !timeoutMs) {
+          // The run filed its conversation under its own id; this call's id reaches it too.
+          const rec = (held.thread ? readJson(threadFile(held.thread)) : readJson(lastFile))[backend];
+          if (rec && thread && thread !== held.thread) writeLast(backend, rec);
+          const note = only ? "the rest of your earlier question; to ask something new of it, send that with continue: true" : "the rest of your earlier question; waiting for it left no time for this one, so send this one again with continue: true";
+          return { ...out, content: [{ type: "text", text: `${text}\n\n[${note}]` }] };
+        }
+        rest = `\n[the rest of your earlier question, "${clip(held.question, 100)}"${out.isError ? `, did not come: ${text}]` : `:]\n\n${text}`}`;
+        // A run that failed saved no conversation. The question goes to the one it carried on, or to one
+        // that ended since, else to a new one, and says what was asked and what the early answer was.
+        if (out.isError) {
+          const rec = readLast()[backend];
+          cont = !!rec && rec.askId !== held.before;
+          lead = `\n\n(An earlier question's investigation failed after its early answer. The question: ${held.question}\nThe early answer: ${held.answer})`;
+        }
       }
-      // A client drops a call at its own tool timeout and the answer is lost; finish before it.
-      const clientMs = Number(process.env.MCP_TOOL_TIMEOUT) || 0;
-      const timeoutMs = Math.max(20_000, Math.min(timeoutSeconds * 1000, clientMs ? clientMs - RESERVE_MS : Infinity));
+      // The reply, with the rest of the earlier question as a part of its own; the router keeps that
+      // part when it sends the question on to another backend or kit.
+      const reply = (r) => (rest ? { ...r, content: [...r.content, { type: "text", text: rest }], _meta: { ...r._meta, [REST_META]: true } } : r);
       const kind = BACKENDS[backend].kind;
-      const asked = cont ? question + heldShotsLine(backend) : question;
+      const asked = (cont ? question + heldShotsLine(backend) : question) + lead;
       // After an early answer the request is over: progress stops and the run no longer follows the caller's cancel.
       let detached = false;
       const ac = new AbortController();
       const onAbort = () => ac.abort();
       extra?.signal?.addEventListener("abort", onAbort, { once: true });
+      if (extra?.signal?.aborted) ac.abort(); // it may have been cancelled during the wait above
       // A caller that asked for progress gets one note per cell, so a person watching sees the digging.
       const token = extra?._meta?.progressToken;
       const onStep =
@@ -1284,17 +1315,18 @@ export function registerAsk(server, ctx) {
         }
       })();
       const first = await Promise.race([run.then((out) => ({ out })), earlyP.then((e) => ({ early: e }))]);
-      if (first.out) return first.out;
+      if (first.out) return reply(first.out);
       detached = true;
       detachedMs = first.early.ms;
       extra?.signal?.removeEventListener("abort", onAbort);
-      const waiting = { run, thread };
+      // `before`: the conversation a new question left behind, which a follow-up to it must not land in.
+      const waiting = { run, thread, question, answer: first.early.text, before: cont ? null : readLast()[backend]?.askId };
       pending.set(backend, waiting);
       pending.set(ownKey, waiting);
       // A rest nobody collects is dropped an hour after the run ends.
       run.finally(() => setTimeout(() => { for (const [k, v] of pending) if (v === waiting) pending.delete(k); }, 3_600_000).unref());
       ctx.keep({ startedAt: new Date(started).toISOString(), question, backend, kind, early: true, partial: true, continued: cont, ok: true, ms: first.early.ms, answer: first.early.text, ...(fell ? { actionFellThrough: fell } : {}) });
-      return { content: [{ type: "text", text: head + first.early.text + PARTIAL_NOTE + (config.footer ? `\n\n[${domainName} · ${backend} · early · ${Math.round(first.early.ms / 1000)}s]` : "") }] };
+      return reply({ content: [{ type: "text", text: head + first.early.text + PARTIAL_NOTE + (config.footer ? `\n\n[${domainName} · ${backend} · early · ${Math.round(first.early.ms / 1000)}s]` : "") }] });
     }),
   );
 }

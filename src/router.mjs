@@ -24,7 +24,7 @@ import { indexDomain, loadDomain } from "./domains.mjs";
 import { API_PRESETS } from "./providers.mjs";
 import { AGY_HOME, agyEnv, agySettings, agyWorkspace } from "./agy.mjs";
 import { parseDo } from "./shots.mjs";
-import { NO_DATA_META, capabilityLines, providersOf, ranked, scopeOf, tiesOf, winnersOf } from "./capabilities.mjs";
+import { NO_DATA_META, REST_META, capabilityLines, providersOf, ranked, scopeOf, tiesOf, winnersOf } from "./capabilities.mjs";
 import { ACTION_META, markReaskOf, matchAction, statusOf } from "./actions.mjs";
 import { CLAUDE_LEAN, claudeSettingsEnv } from "./claude-cli.mjs";
 import { fitsFolder, folderView, markersOf } from "./fits.mjs";
@@ -709,7 +709,16 @@ export async function serveRouter() {
             job.note(p.message ?? "");
             if (!job.detached() && token !== undefined) ctx.mcpReq.notify({ method: "notifications/progress", params: { ...p, progressToken: token } }).catch(() => {});
           };
-    const send = async (n, a) => (await child(n)).callTool({ name: "ask", arguments: a }, undefined, { timeout: (timeoutSeconds ?? 300) * 1000 + 30_000, signal: job.signal, onprogress });
+    // The rest of an earlier ask comes as a part of its own. It is held here, so the caller gets it
+    // even when another backend or kit answers the question it came with.
+    let restOfEarlier = "";
+    const send = async (n, a) => {
+      const out = await (await child(n)).callTool({ name: "ask", arguments: a }, undefined, { timeout: (timeoutSeconds ?? 300) * 1000 + 30_000, signal: job.signal, onprogress });
+      if (!out._meta?.[REST_META]) return out;
+      const { [REST_META]: _, ...meta } = out._meta;
+      restOfEarlier = `\n${out.content.at(-1).text}`;
+      return { ...out, content: out.content.slice(0, -1), _meta: meta };
+    };
     // One turn holds the whole ask, its fallback included: a follow-up sent meanwhile waits for both,
     // and goes to the investigator that answered in the end.
     const turn = (fn) => (root && !shot ? inTurn(root, fn) : fn());
@@ -774,7 +783,7 @@ export async function serveRouter() {
       if (out._meta?.[ACTION_META]) remember({ domain: name, how, question: question.slice(0, 500), action: out._meta[ACTION_META] });
       let text = (out.content ?? []).map((x) => x.text ?? "").join("\n");
       // An answer delivered as a task says how to follow it up by its id: by then another ask may be the last one.
-      text += downNote + (out.isError ? "" : switchNote);
+      text += downNote + (out.isError ? "" : switchNote) + restOfEarlier;
       if (job.detached()) text = text.replaceAll("continue: true", `continue: "${job.id}"`);
       return { ...out, content: [{ type: "text", text: `${text}${!config.footer || ["caller", "only", "shot"].includes(how) ? "" : `\n[routed to ${name} by ${how}]`}` }] };
     } catch (e) {
@@ -820,7 +829,7 @@ export async function serveRouter() {
             .optional()
             .describe('true: send this to the investigator that answered your last question. A task id ("ask-..."): send it to the investigator of that ask, whatever you have asked since'),
           wait: z.boolean().optional().describe("false: hand the ask back as a background task at once, for a question you expect to take long. Left out, an ask becomes a task only when it is still running after a few seconds"),
-          early: z.boolean().optional().describe("Let the investigator send the main fact before it finishes (default true); continue: true collects the rest"),
+          early: z.boolean().optional().describe("Let the investigator send the main fact before it finishes (default true); the next continue: true brings the rest, with the answer to what it asks"),
           backend: z.string().optional().describe("The investigator's model: a backend name from ask-kit's config"),
           timeoutSeconds: z.number().int().min(30).max(900).optional(),
           act: z.boolean().optional().describe("false: read-only, when you may change nothing yourself (plan mode): no shell, no writes, none of a kit's acts. Left out, the investigator may run anything"),
