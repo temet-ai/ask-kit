@@ -121,7 +121,8 @@ repository. `childEnv` passes the result on as `ASK_KIT_CODE_ROOT`.
 - `rg(pattern, opts)` runs ripgrep with `--json`, always with an explicit path (otherwise rg
   reads stdin). It returns `{file, line, text}` rows, at most `max` (default 200), with `total`
   and `complete` on the array. Exit code 1 (no match) is treated as an empty result.
-- `files(glob, opts)` runs `rg --files`, sorted, at most 2000 by default.
+- `files(glob, opts)` runs `rg --files`, sorted, at most 2000 by default. A second run with `--follow`
+  adds the files behind symbolic links after those; it can fail or be stopped without losing the first.
 - `read(file, {from, to})` returns at most 400 numbered lines.
 - `sg(pattern, opts)` runs ast-grep for structural search and throws a clear error when ast-grep is not installed.
 - `git(sub, ...args)` runs any git command with `--no-pager` and returns stdout; it throws on a non-zero exit.

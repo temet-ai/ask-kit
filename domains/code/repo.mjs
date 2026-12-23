@@ -31,6 +31,21 @@ function exec(cmd, args, { cwd, maxBuffer = 32 << 20, timeoutMs = 60_000, partia
   });
 }
 
+// The same listing with symbolic links followed, read for what it adds, so it never fails. A link that
+// leads nowhere or in a circle makes ripgrep exit 2 with the rest listed. `far`: it was stopped, or
+// passed maxBuffer. `unread`: a folder or file behind a link could not be read.
+// By number: the words differ between the system's ripgrep and the bundled one.
+const LEADS_NOWHERE = new RegExp(`\\(os error (${os.constants.errno.ENOENT}|${os.constants.errno.ELOOP})\\)`);
+const followLinks = (args, cwd, signal) =>
+  new Promise((resolve) => {
+    execFile(rgPath(), ["--follow", ...args], { cwd, maxBuffer: 32 << 20, encoding: "utf8", signal }, (err, out, stderr) =>
+      resolve({ out, far: !!err && typeof err.code !== "number", unread: String(stderr).split("\n").some((l) => /\(os error \d+\)/.test(l) && !LEADS_NOWHERE.test(l)) }));
+  });
+// How much longer than the listing without links it may take.
+const FOLLOW_MS = 5000;
+
+const namesIn = (out) => [...new Set(out.split("\n").filter(Boolean).map((f) => f.replace(/^\.\//, "")))].sort();
+
 // A glob that matches every path (`*`, `**`, `**/*`) also matches the folders git ignores, and a
 // ripgrep glob overrides the ignore rules: `files("*")` listed every file under target/. It means
 // "all files", so it is left out.
@@ -160,6 +175,31 @@ export function makeRepo({ root, push, noteMissing = false }) {
     const near = same.length ? `of that name: ${same.slice(0, 5).join(", ")}` : `${inside(parent).rel} holds ${held.slice(0, 20).join(", ")}${held.length > 20 ? ` and ${held.length - 20} more` : ""}`;
     return `NO SUCH PATH ${rel} (not searched; ${near})`;
   };
+  // The names a listing that follows links adds to `listed`. A file of this repository is left out when
+  // it is listed under its own name, or git ignores it there.
+  const behindLinks = async (names, listed, ignoredToo) => {
+    const real = new Map();
+    const realOf = (p) => real.get(p) ?? real.set(p, inside(fs.realpathSync(path.resolve(ROOT, p))).rel).get(p);
+    let tracked;
+    const added = [];
+    for (const f of names) {
+      if (listed.has(f)) continue;
+      let at;
+      try {
+        const dir = realOf(path.dirname(f));
+        at = path.isAbsolute(dir) ? path.join(dir, path.basename(f)) : inside(fs.realpathSync(path.resolve(ROOT, f))).rel;
+      } catch {
+        continue; // removed since it was listed
+      }
+      if (listed.has(at)) continue;
+      if (!path.isAbsolute(at) && !ignoredToo) {
+        tracked ??= new Set(namesIn((await exec("rg", ["--files", "--hidden", "--", "."], { cwd: ROOT, partial: true })).out));
+        if (!tracked.has(at)) continue;
+      }
+      added.push(f);
+    }
+    return added;
+  };
   // A search of the whole repository also looks in the hidden folders people keep agent and CI files
   // in; ripgrep skips hidden folders, and these are often left out of git on one machine.
   const everywhere = (p) => (noteMissing && (p == null || inside(p).rel === ".") ? [".", ...HIDDEN.filter((d) => fs.existsSync(path.join(ROOT, d)))] : [inside(p).rel]);
@@ -241,7 +281,10 @@ export function makeRepo({ root, push, noteMissing = false }) {
       return Object.assign(hits, { total: all.length, complete: all.length <= max });
     },
 
-    /** Files tracked or not ignored, optionally matching a glob (rg --files). */
+    /**
+     * Files tracked or not ignored, optionally matching a glob (rg --files), then those behind
+     * symbolic links unless `follow` is false: a folder of linked kits holds nothing else.
+     */
     async files(glob, o = {}) {
       const started = Date.now();
       const gone = missing(o.path);
@@ -249,13 +292,32 @@ export function makeRepo({ root, push, noteMissing = false }) {
       const args = ["--files"];
       for (const g of globsOf(glob)) args.push("-g", g);
       if (o.hidden) args.push("--hidden");
-      if (await aimedAtIgnored(o.path)) args.push("--no-ignore");
+      const ignored = await aimedAtIgnored(o.path);
+      if (ignored) args.push("--no-ignore");
       args.push("--", ...(o.hidden ? [inside(o.path).rel] : everywhere(o.path)));
-      const { out, cut } = await exec("rg", args, { cwd: ROOT, partial: true });
-      const list = [...new Set(out.split("\n").filter(Boolean).map((f) => f.replace(/^\.\//, "")))].sort();
+      const stop = new AbortController();
+      const following = o.follow === false || !rgPath() ? null : followLinks(args, ROOT, stop.signal);
+      let own;
+      try {
+        own = await exec("rg", args, { cwd: ROOT, partial: true });
+      } finally {
+        if (!own || own.cut) stop.abort();
+      }
+      let list = namesIn(own.out);
+      let short = own.cut ? "more files than one listing reads: narrow it with path or glob" : null;
+      if (following && !own.cut) {
+        const timer = setTimeout(() => stop.abort(), Math.max(FOLLOW_MS, Date.now() - started));
+        const { out, far, unread } = await following;
+        clearTimeout(timer);
+        if (far) short = "links were not followed: what they lead to is too much for one listing. Pass one as path to list it";
+        else {
+          list = list.concat(await behindLinks(namesIn(out), new Set(list), ignored));
+          if (unread) short = "some of what links lead to could not be read";
+        }
+      }
       note("files", glob ?? "*", started, list.length);
       const max = o.max ?? 2000;
-      return Object.assign(list.slice(0, max), { total: list.length, complete: !cut && list.length <= max, ...(cut ? { cut: "more files than one listing reads: narrow it with path or glob" } : {}) });
+      return Object.assign(list.slice(0, max), { total: list.length, complete: !short && list.length <= max, ...(short ? { cut: short } : {}) });
     },
 
     /** Lines `from`..`to` of a file (1-based, inclusive), numbered; at most 400 lines. */
