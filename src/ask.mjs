@@ -31,7 +31,7 @@ import { NO_DATA_META, REST_META } from "./capabilities.mjs";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { ACTION_META, SHADOW_EVERY, asksForChange, logRun, logShadow, matchAction, noteQuestion, openerFor, runCount, shapeProblem, statusOf } from "./actions.mjs";
 import { kitProfile } from "./report.mjs";
-import { CLAUDE_LEAN, claudeSettingsEnv } from "./claude-cli.mjs";
+import { CLAUDE_LEAN, claudeSettingsEnv, originEnv } from "./claude-cli.mjs";
 import { investigatorLimit, takeSlot } from "./slots.mjs";
 import { insertQuotes, quotedIds, quotesPath, readQuotes, unknownIds } from "./quotes.mjs";
 
@@ -312,8 +312,13 @@ export function registerAsk(server, ctx) {
     "--permission-mode", "bypassPermissions",
     ...(be.isolate === false ? ["--append-system-prompt-file", INSTRUCTIONS, "--disallowedTools", ...CLAUDE_DENY] : ["--system-prompt-file", claudeSystemFile(), ...CLAUDE_LEAN]),
   ];
-  async function claudeCall(be, args, timeoutMs, signal) {
-    const r = await run(be.bin ?? "claude", args, { cwd: WARM_CWD, env: childEnv(be.isolate === false ? {} : claudeSettingsEnv()), timeoutMs, signal });
+  // `ask`: the ask's id, or "warm", for the header that says who asked.
+  async function claudeCall(be, ask, args, timeoutMs, signal) {
+    const origin = originEnv({ kit: domainName, ask, asker: SESSION });
+    const own = be.isolate === false;
+    const env = childEnv({ ...(own ? {} : claudeSettingsEnv()), ...origin });
+    // A run that reads the person's settings takes their `env` block over its own environment; --settings goes above both.
+    const r = await run(be.bin ?? "claude", own ? ["--settings", JSON.stringify({ env: origin }), ...args] : args, { cwd: WARM_CWD, env, timeoutMs, signal });
     try {
       return JSON.parse(r.out);
     } catch {
@@ -328,7 +333,7 @@ export function registerAsk(server, ctx) {
     if (!warm) {
       const started = Date.now();
       const cfg = claudeMcpFile(null);
-      const j = await claudeCall(be, ["-p", D.prime, ...claudeArgs(be, cfg)], 300_000, signal).finally(() => fs.rmSync(cfg, { force: true }));
+      const j = await claudeCall(be, "warm", ["-p", D.prime, ...claudeArgs(be, cfg)], 300_000, signal).finally(() => fs.rmSync(cfg, { force: true }));
       if (j.is_error) throw new Error(`warming failed: ${j.result}`);
       // A fork's total_cost_usd includes the warm session's, so it is kept to subtract.
       warm = { fingerprint: fp, sessionId: j.session_id, warmCostUsd: j.total_cost_usd ?? 0, warmMs: Date.now() - started, reused: false };
@@ -340,7 +345,7 @@ export function registerAsk(server, ctx) {
     const started = Date.now();
     const target = prev ? ["--resume", prev.innerSession] : ["--resume", warm.sessionId, "--fork-session"];
     const cfg = claudeMcpFile(warm.sessionId, `ask-${askId}`);
-    const j = await claudeCall(be, ["-p", question + rulesFor() + (prev ? "" : QUOTE_NOTE), ...target, ...claudeArgs(be, cfg)], timeoutMs, signal).finally(() => fs.rmSync(cfg, { force: true }));
+    const j = await claudeCall(be, askId, ["-p", question + rulesFor() + (prev ? "" : QUOTE_NOTE), ...target, ...claudeArgs(be, cfg)], timeoutMs, signal).finally(() => fs.rmSync(cfg, { force: true }));
     const u = j.usage ?? {};
     const before = prev ? prev.reportedTotalUsd ?? 0 : warm.warmCostUsd ?? 0;
     if (!j.is_error) writeLast(b, { askId, innerSession: j.session_id, reportedTotalUsd: j.total_cost_usd ?? 0 });

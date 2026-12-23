@@ -25,6 +25,7 @@ import { buildChains, classify, lookupsOf, shapeOf } from "./gaps.mjs";
 const lookupChains = { buildChains, classify, lookupsOf, shapeOf };
 import { loadDomain } from "./domains.mjs";
 import { makeAskKit } from "./kitcall.mjs";
+import { dropOrigin } from "./claude-cli.mjs";
 import { ROOT, STATE_ROOT, VERSION, callerSession, loadConfig, slug } from "./config.mjs";
 import { reviewOf, REVIEW_META } from "./review.mjs";
 import { ERROR_META } from "./shots.mjs";
@@ -50,6 +51,7 @@ const SCRIPTS_DIRS = DOMAIN.scriptsDirs ?? [DOMAIN.scriptsDir];
 const SESSION = callerSession();
 const DRAFTS_DIR = path.join(STATE_DIR, "drafts", slug(SESSION));
 const INNER = process.env.ASK_KIT_INNER === "1";
+if (INNER) dropOrigin(process.env);
 // The session this investigator acts for; null for the shared warm session and for callers' own servers.
 const CALLER = /^[A-Za-z0-9._:-]{1,120}$/.test(process.env.ASK_KIT_CALLER ?? "") ? process.env.ASK_KIT_CALLER : null;
 // A session whose saved variables this one starts from when it has none of its own (a fork of a warm session).
