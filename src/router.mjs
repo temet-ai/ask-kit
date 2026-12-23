@@ -790,7 +790,7 @@ export async function serveRouter() {
       // A kit's detect settings run at its first use; one that turns out unable to run here says why.
       let why = null;
       if (DOMAINS[name]?.index) why = await loadDomain(name).then((d) => d.unavailable, () => null);
-      return { content: [{ type: "text", text: why ? `ask failed: ${name} cannot run here: ${why}` : `ask failed (${name}): ${e.message ?? e}` }], isError: true };
+      return { content: [{ type: "text", text: (why ? `ask failed: ${name} cannot run here: ${why}` : `ask failed (${name}): ${e.message ?? e}`) + restOfEarlier }], isError: true };
     } finally {
       // An ask answered in the call never showed its id, so nothing can name it.
       if (job.id && !job.detached()) threads.delete(job.id);

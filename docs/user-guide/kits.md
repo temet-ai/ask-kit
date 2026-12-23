@@ -365,11 +365,15 @@ The Watch House door is oak.
 Angua is on duty at Cable Street; Pseudopolis Yard has Sam Vimes and Carrot Ironfoundersson.
 ```
 
-To get only the rest, send the same question again or say `the rest` (also `more`, `continue`,
-`go on`): that costs no further model call and ends with `[the rest of your earlier question; ...]`.
-The wait comes off the follow-up's own time limit. When it leaves under 20 seconds, the rest comes
-back alone with a line saying to send the new question again. If the earlier run failed after its
-early answer, the new question is still answered, and the reply says what went wrong.
+To get only the rest, send the same question again or say `the rest`: that costs no further model
+call and ends with `[the rest of your earlier question; ...]`.
+
+The wait comes off the follow-up's own time limit. When it leaves too little (under 20 seconds, or
+under half of a limit shorter than 40), the rest comes back alone; when the earlier run is still
+going at the limit, a line says so. Either way the reply says to send the new question again. If the
+earlier run failed after its early answer, the new question is still answered, and the reply says
+what went wrong. If another ask ended while the earlier run was still going, `continue: true` follows
+up that one at once, and the rest comes with a later follow-up.
 
 A run sends at most one early answer. It works with `api` backends only. `ask-kit ask` from a shell passes `early: false`,
 because the process ends with its reply; any caller can pass `early: false` for a single

@@ -71,10 +71,11 @@ const FOLLOW_UP_MIN_MS = 20_000;
 /** What a follow-up's limit leaves once it has waited `waitedMs`; 0 when that is too little to answer in. */
 export const followUpMs = (limitMs, waitedMs) => (limitMs - waitedMs < Math.min(FOLLOW_UP_MIN_MS, limitMs / 2) ? 0 : limitMs - waitedMs);
 // A follow-up that asks for nothing new, only for what is still to come of `earlier`: that question
-// again, or one of these phrases and no more. Anything else is a question of its own.
-const REST_WORDS = /^(?:(?:please|ok|okay|and|now|yes)[ ,]+)*(?:(?:give|send|show|tell) me )?(?:(?:the )?(?:rest|remainder)(?: of (?:it|that|(?:the|your|that) (?:earlier |first |last )?(?:answer|question)))?|more|continue|go on|go ahead|carry on|keep going)(?:[ ,]+please)?$/;
+// again, or "the rest" and no more. Anything else is put to the investigator: a question taken for
+// "the rest" would go unanswered, and "the rest" taken for a question costs one short call.
+const THE_REST = /^(?:(?:please|ok|okay|and|now)[ ,]+)*(?:(?:give|send|show|tell) me )?(?:the )?(?:rest|remainder)(?: of (?:it|that|(?:the|your|that) (?:earlier |first |last )?(?:answer|question|findings)))?(?:[ ,]+please)?$/;
 const plain = (s) => String(s ?? "").toLowerCase().replace(/\s+/g, " ").replace(/[\s.!?…]+$/, "").trim();
-export const onlyTheRest = (question, earlier) => plain(question) === plain(earlier) || REST_WORDS.test(plain(question));
+export const onlyTheRest = (question, earlier) => plain(question) === plain(earlier) || THE_REST.test(plain(question));
 const stoppedAtLimit = (b, r) => `${b} was stopped at the time limit before it answered. Ask again with a narrower question, or raise timeoutSeconds if the client allows it.`;
 // No step limit: time is the budget. With this much left the investigator is told to answer.
 const WRAP_MS = 30_000;
@@ -1238,15 +1239,27 @@ export function registerAsk(server, ctx) {
       // goes to the same conversation, and the reply holds both: its answer, then the rest.
       let rest = "";
       let lead = "";
-      if (cont && pending.has(waitKey)) {
-        const held = pending.get(waitKey);
-        const out = await held.run;
+      let waitedMs = 0;
+      let giveBack = () => {};
+      const held = cont ? pending.get(waitKey) : null;
+      const only = !!held && onlyTheRest(question, held.question);
+      // While that run is still going, another ask may have ended: a new question follows up that one,
+      // and the rest comes with a later follow-up.
+      const later = held && !held.done && !fromThread && !only ? readLast()[backend]?.askId : undefined;
+      if (held && (later === undefined || later === held.before)) {
+        let timer;
+        const out = await Promise.race([held.run, new Promise((r) => (timer = setTimeout(r, timeoutMs)))]);
+        clearTimeout(timer);
+        if (!out) return { content: [{ type: "text", text: "[your earlier question is still being investigated, and waiting for it took all the time this one had: send this one again with continue: true]" }] };
         const text = (out.content ?? []).map((c) => c.text).join("\n");
-        timeoutMs = followUpMs(timeoutMs, Date.now() - started);
-        const only = onlyTheRest(question, held.question);
-        // A caller that cancelled while it waited gets nothing, so the rest stays for its next follow-up.
-        if (!extra?.signal?.aborted) for (const [k, v] of pending) if (v === held) pending.delete(k);
+        waitedMs = Date.now() - started;
+        timeoutMs = followUpMs(timeoutMs, waitedMs);
+        const keys = [...pending].filter(([, v]) => v === held).map(([k]) => k);
+        for (const k of keys) pending.delete(k);
+        // A caller that cancels gets no reply, so the rest stays for its next follow-up.
+        giveBack = () => keys.forEach((k) => pending.has(k) || pending.set(k, held));
         if (only || !timeoutMs) {
+          if (extra?.signal?.aborted) giveBack();
           // The run filed its conversation under its own id; this call's id reaches it too.
           const rec = (held.thread ? readJson(threadFile(held.thread)) : readJson(lastFile))[backend];
           if (rec && thread && thread !== held.thread) writeLast(backend, rec);
@@ -1254,14 +1267,18 @@ export function registerAsk(server, ctx) {
           return { ...out, content: [{ type: "text", text: `${text}\n\n[${note}]` }] };
         }
         rest = `\n[the rest of your earlier question, "${clip(held.question, 100)}"${out.isError ? `, did not come: ${text}]` : `:]\n\n${text}`}`;
-        // A run that failed saved no conversation. The question goes to the one it carried on, or to one
-        // that ended since, else to a new one, and says what was asked and what the early answer was.
-        if (out.isError) {
-          const rec = readLast()[backend];
-          cont = !!rec && rec.askId !== held.before;
-          lead = `\n\n(An earlier question's investigation failed after its early answer. The question: ${held.question}\nThe early answer: ${held.answer})`;
-        }
+        // The run left no conversation here when it failed, or when a hedge on an agent CLI won it. The
+        // question then goes to the one that run carried on, or to one that ended since, else to a
+        // new one, and says what was asked before and answered.
+        const rec = readLast()[backend];
+        const known = !!rec && (held.continued || rec.askId !== held.before);
+        if (out.isError || !known)
+          lead = `\n\n(An earlier question ${out.isError ? "was answered early, and its investigation then failed" : "was answered by another investigator"}. The question: ${held.question}\nThe answer: ${out.isError ? held.answer : text})`;
+        cont = known;
       }
+      // When this question's own run begins; the wait before it is journaled apart, as waitedMs.
+      const begun = started + waitedMs;
+      const waited = waitedMs ? { waitedMs } : {};
       // The reply, with the rest of the earlier question as a part of its own; the router keeps that
       // part when it sends the question on to another backend or kit.
       const reply = (r) => (rest ? { ...r, content: [...r.content, { type: "text", text: rest }], _meta: { ...r._meta, [REST_META]: true } } : r);
@@ -1270,9 +1287,12 @@ export function registerAsk(server, ctx) {
       // After an early answer the request is over: progress stops and the run no longer follows the caller's cancel.
       let detached = false;
       const ac = new AbortController();
-      const onAbort = () => ac.abort();
+      const onAbort = () => {
+        giveBack();
+        ac.abort();
+      };
       extra?.signal?.addEventListener("abort", onAbort, { once: true });
-      if (extra?.signal?.aborted) ac.abort(); // it may have been cancelled during the wait above
+      if (extra?.signal?.aborted) onAbort(); // it may have been cancelled during the wait above
       // A caller that asked for progress gets one note per cell, so a person watching sees the digging.
       const token = extra?._meta?.progressToken;
       const onStep =
@@ -1286,7 +1306,7 @@ export function registerAsk(server, ctx) {
       let earlyHit;
       let detachedMs;
       const earlyP = new Promise((resolve) => (earlyHit = resolve));
-      const onEarly = kind === "api" && early ? (text, from) => earlyHit({ text: from && quotedIds(text).length ? fillQuotes(text, from).text : text, ms: Date.now() - started }) : undefined;
+      const onEarly = kind === "api" && early ? (text, from) => earlyHit({ text: from && quotedIds(text).length ? fillQuotes(text, from).text : text, ms: Date.now() - begun }) : undefined;
       const run = (async () => {
         try {
           if (!KINDS[kind]) throw new Error(`backend ${backend} has unknown kind "${kind}"`);
@@ -1300,7 +1320,7 @@ export function registerAsk(server, ctx) {
           if (filled) r.answer = filled.text;
           const quotes = filled ? { inserted: filled.inserted, ...(filled.unknown.length ? { unknown: filled.unknown.slice(0, 10) } : {}) } : null;
           delete r.quotesFrom;
-          ctx.keep({ startedAt: new Date(started).toISOString(), question, backend, kind, ...r, ...(cited ? { citations: cited.journal } : {}), ...(quotes ? { quotes } : {}), ...(noData ? { noData } : {}), ...(detached ? { earlyMs: detachedMs } : {}), ...(fell ? { actionFellThrough: fell } : {}) });
+          ctx.keep({ startedAt: new Date(begun).toISOString(), ...waited, question, backend, kind, ...r, ...(cited ? { citations: cited.journal } : {}), ...(quotes ? { quotes } : {}), ...(noData ? { noData } : {}), ...(detached ? { earlyMs: detachedMs } : {}), ...(fell ? { actionFellThrough: fell } : {}) });
           // Run details go to the journal; the reply shows them only with `footer: true` in config,
           // because callers quote whatever the reply carries.
           const footer = config.footer ? `\n\n[${domainName} · ${backend} · ${Math.round(r.ms / 1000)}s]` : "";
@@ -1308,7 +1328,7 @@ export function registerAsk(server, ctx) {
         } catch (e) {
           const cancelled = ac.signal.aborted;
           const message = cancelled ? "the calling client cancelled the ask" : String(e?.message ?? e ?? "unknown error");
-          ctx.keep({ startedAt: new Date(started).toISOString(), question, backend, kind, ok: false, cancelled, continued: cont, error: message.slice(0, 300), ms: Date.now() - started, ...(fell ? { actionFellThrough: fell } : {}) });
+          ctx.keep({ startedAt: new Date(begun).toISOString(), ...waited, question, backend, kind, ok: false, cancelled, continued: cont, error: message.slice(0, 300), ms: Date.now() - begun, ...(fell ? { actionFellThrough: fell } : {}) });
           return { content: [{ type: "text", text: `ask failed (${backend}): ${message}` }], isError: true };
         } finally {
           extra?.signal?.removeEventListener("abort", onAbort);
@@ -1319,13 +1339,14 @@ export function registerAsk(server, ctx) {
       detached = true;
       detachedMs = first.early.ms;
       extra?.signal?.removeEventListener("abort", onAbort);
-      // `before`: the conversation a new question left behind, which a follow-up to it must not land in.
-      const waiting = { run, thread, question, answer: first.early.text, before: cont ? null : readLast()[backend]?.askId };
+      // `before`: the conversation that ended last when this one answered early.
+      const waiting = { run, thread, question, answer: first.early.text, continued: cont, before: readLast()[backend]?.askId, done: false };
+      run.finally(() => (waiting.done = true));
       pending.set(backend, waiting);
       pending.set(ownKey, waiting);
       // A rest nobody collects is dropped an hour after the run ends.
       run.finally(() => setTimeout(() => { for (const [k, v] of pending) if (v === waiting) pending.delete(k); }, 3_600_000).unref());
-      ctx.keep({ startedAt: new Date(started).toISOString(), question, backend, kind, early: true, partial: true, continued: cont, ok: true, ms: first.early.ms, answer: first.early.text, ...(fell ? { actionFellThrough: fell } : {}) });
+      ctx.keep({ startedAt: new Date(begun).toISOString(), ...waited, question, backend, kind, early: true, partial: true, continued: cont, ok: true, ms: first.early.ms, answer: first.early.text, ...(fell ? { actionFellThrough: fell } : {}) });
       return reply({ content: [{ type: "text", text: head + first.early.text + PARTIAL_NOTE + (config.footer ? `\n\n[${domainName} · ${backend} · early · ${Math.round(first.early.ms / 1000)}s]` : "") }] });
     }),
   );
