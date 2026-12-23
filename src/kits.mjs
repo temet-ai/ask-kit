@@ -272,7 +272,8 @@ function excluding(repo, exclude, kitName) {
     rg: (p, o = {}) => repo.rg(p, { ...o, glob: [...[].concat(o.glob ?? []), ...neg] }),
     sg: (p, o = {}) => repo.sg(p, { ...o, glob: [...[].concat(o.glob ?? []), ...neg] }),
     files: async (glob, o = {}) => {
-      const list = await repo.files(glob, o);
+      // Links are not followed: what is left out could come back under a link's name.
+      const list = await repo.files(glob, { ...o, follow: false });
       const kept = list.filter((f) => !hidden(f));
       return Object.assign(kept, { total: kept.length + (list.total - list.length), complete: list.complete });
     },

@@ -237,7 +237,8 @@ export async function checkCitations(answer, domain, config, { max = Infinity, b
   };
   let files = null;
   // Every file: a listing cut short would miss the one cited, or take a shared name for the only one.
-  const filesOf = () => (files ??= g.repo.files(undefined, { max: Infinity }));
+  // Once each: a link would give a file a second name, and the one cited would no longer be the only one.
+  const filesOf = () => (files ??= g.repo.files(undefined, { max: Infinity, follow: false }));
   const named = new Set(String(text).match(NAMED_PATH) ?? []);
   // The answer's lines a citation stands in: all of them, so one that means two files is not given either.
   const lines = text.split("\n");

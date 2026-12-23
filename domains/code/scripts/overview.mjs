@@ -11,7 +11,7 @@ export const meta = {
 
 export default async function ({ repo }, { depth = 2, ref }) {
   repo = atRef(repo, ref);
-  const files = await repo.files(NOISE, { max: 200000 });
+  const files = await repo.files(NOISE, { max: 200000, follow: false });
   const counts = {};
   for (const f of files) {
     const parts = f.split("/");
