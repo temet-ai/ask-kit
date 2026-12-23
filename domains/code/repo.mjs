@@ -34,7 +34,8 @@ function exec(cmd, args, { cwd, maxBuffer = 32 << 20, timeoutMs = 60_000, partia
 // The same listing with symbolic links followed, read for what it adds, so it never fails. A link that
 // leads nowhere or in a circle makes ripgrep exit 2 with the rest listed. `far`: it was stopped, or
 // passed maxBuffer. `unread`: a folder or file behind a link could not be read.
-const LEADS_NOWHERE = /No such file or directory|Too many levels of symbolic links/;
+// By number: the words differ between the system's ripgrep and the bundled one.
+const LEADS_NOWHERE = new RegExp(`\\(os error (${os.constants.errno.ENOENT}|${os.constants.errno.ELOOP})\\)`);
 const followLinks = (args, cwd, signal) =>
   new Promise((resolve) => {
     execFile(rgPath(), ["--follow", ...args], { cwd, maxBuffer: 32 << 20, encoding: "utf8", signal }, (err, out, stderr) =>

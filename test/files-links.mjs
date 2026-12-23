@@ -99,12 +99,14 @@ const overview = await (await import("../domains/code/scripts/overview.mjs")).de
 assert.deepEqual(overview.dirs, [{ dir: "docs/v2", files: 1 }]);
 
 // 4e. Something behind a link cannot be read (here a ripgrep that says so): the own files, and a note.
+//     A link to itself is no such thing, in the words of the bundled ripgrep as well as the system's.
 const bin = path.join(tmp, "bin");
-put(path.join(bin, "rg"), `#!/bin/sh\necho wick.txt\ncase "$*" in *--follow*) echo "rg: ./far: Input/output error (os error 5)" >&2; exit 2;; esac\n`);
+put(path.join(bin, "rg"), `#!/bin/sh\necho wick.txt\ncase "$*" in *--follow*) echo "rg: ./far: $SAYS" >&2; exit 2;; esac\n`);
 fs.chmodSync(path.join(bin, "rg"), 0o755);
 const says = `import { makeRepo } from ${JSON.stringify(new URL("../domains/code/repo.mjs", import.meta.url).href)}; const l = await makeRepo({ root: ${JSON.stringify(lamps)}, push() {} }).files(); console.log(JSON.stringify([[...l], l.complete, l.cut]));`;
-const unread = execFileSync(process.execPath, ["--input-type=module", "-e", says], { encoding: "utf8", env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` } });
-assert.deepEqual(JSON.parse(unread), [["wick.txt"], false, "some of what links lead to could not be read"]);
+const when = (error) => JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", says], { encoding: "utf8", env: { ...process.env, SAYS: error, PATH: `${bin}${path.delimiter}${process.env.PATH}` } }));
+assert.deepEqual(when("Input/output error (os error 5)"), [["wick.txt"], false, "some of what links lead to could not be read"]);
+assert.deepEqual(when(`Symbolic link loop (os error ${os.constants.errno.ELOOP})`), [["wick.txt"], true, null]);
 
 // 5. A kit folder's `exclude` is not passed by under a link's name.
 const notes = path.join(tmp, "notes");
