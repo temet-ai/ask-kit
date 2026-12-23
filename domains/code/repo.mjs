@@ -9,11 +9,7 @@ import { resolveRef } from "./refs.mjs";
 
 // `partial`: resolve {out, cut} instead of the output, and when the output passes maxBuffer keep
 // what was read (cut: true) instead of failing: a search of a large tree answers with its first rows.
-// `links`: a listing that follows symbolic links. One that leads nowhere, in a circle or to a folder
-// that may not be read makes ripgrep exit 2 with the rest listed (`denied`: the last of the three was
-// among them), and a listing the time limit stops is `cut`.
-const PATH_ERROR = /\(os error \d+\)$|^rg: File system loop found/;
-function exec(cmd, args, { cwd, maxBuffer = 32 << 20, timeoutMs = 60_000, partial = false, links = false, noMatchOk = cmd === "rg" || cmd === "ast-grep" } = {}) {
+function exec(cmd, args, { cwd, maxBuffer = 32 << 20, timeoutMs = 60_000, partial = false, noMatchOk = cmd === "rg" || cmd === "ast-grep" } = {}) {
   // ripgrep: the system's, or the one bundled with ask-kit.
   const bin = cmd === "rg" ? rgPath() : cmd;
   if (!bin) return Promise.reject(new Error("ripgrep is not installed and the bundled copy is missing: reinstall ask-kit (npm install) or install rg"));
@@ -25,11 +21,6 @@ function exec(cmd, args, { cwd, maxBuffer = 32 << 20, timeoutMs = 60_000, partia
         resolve({ out: out.slice(0, out.lastIndexOf("\n") + 1), cut: true });
         return;
       }
-      if (links && err?.killed) return resolve({ out: "", cut: true });
-      if (links && err?.code === 2) {
-        const said = stderr.split("\n").filter(Boolean);
-        if (said.length && said.every((l) => PATH_ERROR.test(l))) return resolve({ out: stdout, cut: false, denied: /permission denied/i.test(stderr) });
-      }
       // rg, ast-grep and git grep exit 1 for "no matches", which is an answer, not a failure.
       if (err && !(noMatchOk && err.code === 1)) {
         reject(new Error(`${cmd} ${args.slice(0, 6).join(" ")}: ${(stderr || err.message).slice(0, 400)}`));
@@ -40,8 +31,19 @@ function exec(cmd, args, { cwd, maxBuffer = 32 << 20, timeoutMs = 60_000, partia
   });
 }
 
-// How long a listing may follow links before it lists the folder's own files instead.
-const FOLLOW_MS = 10_000;
+// The same listing with symbolic links followed, read for what it adds, so it never fails. A link that
+// leads nowhere or in a circle makes ripgrep exit 2 with the rest listed. `far`: it was stopped, or
+// passed maxBuffer. `unread`: a folder or file behind a link could not be read.
+const LEADS_NOWHERE = /No such file or directory|Too many levels of symbolic links/;
+const followLinks = (args, cwd, signal) =>
+  new Promise((resolve) => {
+    execFile(rgPath(), ["--follow", ...args], { cwd, maxBuffer: 32 << 20, encoding: "utf8", signal }, (err, out, stderr) =>
+      resolve({ out, far: !!err && typeof err.code !== "number", unread: String(stderr).split("\n").some((l) => /\(os error \d+\)/.test(l) && !LEADS_NOWHERE.test(l)) }));
+  });
+// How much longer than the listing without links it may take.
+const FOLLOW_MS = 5000;
+
+const namesIn = (out) => [...new Set(out.split("\n").filter(Boolean).map((f) => f.replace(/^\.\//, "")))].sort();
 
 // A glob that matches every path (`*`, `**`, `**/*`) also matches the folders git ignores, and a
 // ripgrep glob overrides the ignore rules: `files("*")` listed every file under target/. It means
@@ -172,6 +174,31 @@ export function makeRepo({ root, push, noteMissing = false }) {
     const near = same.length ? `of that name: ${same.slice(0, 5).join(", ")}` : `${inside(parent).rel} holds ${held.slice(0, 20).join(", ")}${held.length > 20 ? ` and ${held.length - 20} more` : ""}`;
     return `NO SUCH PATH ${rel} (not searched; ${near})`;
   };
+  // The names a listing that follows links adds to `listed`. A file of this repository is left out when
+  // it is listed under its own name, or git ignores it there.
+  const behindLinks = async (names, listed, ignoredToo) => {
+    const real = new Map();
+    const realOf = (p) => real.get(p) ?? real.set(p, inside(fs.realpathSync(path.resolve(ROOT, p))).rel).get(p);
+    let tracked;
+    const added = [];
+    for (const f of names) {
+      if (listed.has(f)) continue;
+      let at;
+      try {
+        const dir = realOf(path.dirname(f));
+        at = path.isAbsolute(dir) ? path.join(dir, path.basename(f)) : inside(fs.realpathSync(path.resolve(ROOT, f))).rel;
+      } catch {
+        continue; // removed since it was listed
+      }
+      if (listed.has(at)) continue;
+      if (!path.isAbsolute(at) && !ignoredToo) {
+        tracked ??= new Set(namesIn((await exec("rg", ["--files", "--hidden", "--", "."], { cwd: ROOT, partial: true })).out));
+        if (!tracked.has(at)) continue;
+      }
+      added.push(f);
+    }
+    return added;
+  };
   // A search of the whole repository also looks in the hidden folders people keep agent and CI files
   // in; ripgrep skips hidden folders, and these are often left out of git on one machine.
   const everywhere = (p) => (noteMissing && (p == null || inside(p).rel === ".") ? [".", ...HIDDEN.filter((d) => fs.existsSync(path.join(ROOT, d)))] : [inside(p).rel]);
@@ -254,31 +281,39 @@ export function makeRepo({ root, push, noteMissing = false }) {
     },
 
     /**
-     * Files tracked or not ignored, optionally matching a glob (rg --files), those behind symbolic
-     * links included unless `follow` is false: a folder of linked kits holds nothing else.
+     * Files tracked or not ignored, optionally matching a glob (rg --files), then those behind
+     * symbolic links unless `follow` is false: a folder of linked kits holds nothing else.
      */
     async files(glob, o = {}) {
       const started = Date.now();
       const gone = missing(o.path);
       if (gone) return Object.assign([gone], { total: 0, complete: false, missing: gone });
-      if (o.path != null && !fs.existsSync(inside(o.path).full)) throw new Error(`rg --files: no such path: ${inside(o.path).rel}`);
       const args = ["--files"];
       for (const g of globsOf(glob)) args.push("-g", g);
       if (o.hidden) args.push("--hidden");
-      if (await aimedAtIgnored(o.path)) args.push("--no-ignore");
+      const ignored = await aimedAtIgnored(o.path);
+      if (ignored) args.push("--no-ignore");
       args.push("--", ...(o.hidden ? [inside(o.path).rel] : everywhere(o.path)));
-      const listed = o.follow === false ? null : await exec("rg", ["--follow", ...args], { cwd: ROOT, partial: true, links: true, timeoutMs: FOLLOW_MS });
-      // Links that lead to more than one listing reads (a link to /) would crowd out the folder's own files.
-      const far = !!listed?.cut;
-      const { out, cut, denied } = listed && !far ? listed : await exec("rg", args, { cwd: ROOT, partial: true });
-      const short = cut
-        ? "more files than one listing reads: narrow it with path or glob"
-        : far
-          ? "links were not followed: they lead to more files than one listing reads. Pass one as path to list it"
-          : denied
-            ? "some folders may not be read"
-            : null;
-      const list = [...new Set(out.split("\n").filter(Boolean).map((f) => f.replace(/^\.\//, "")))].sort();
+      const stop = new AbortController();
+      const following = o.follow === false || !rgPath() ? null : followLinks(args, ROOT, stop.signal);
+      let own;
+      try {
+        own = await exec("rg", args, { cwd: ROOT, partial: true });
+      } finally {
+        if (!own || own.cut) stop.abort();
+      }
+      let list = namesIn(own.out);
+      let short = own.cut ? "more files than one listing reads: narrow it with path or glob" : null;
+      if (following && !own.cut) {
+        const timer = setTimeout(() => stop.abort(), Math.max(FOLLOW_MS, Date.now() - started));
+        const { out, far, unread } = await following;
+        clearTimeout(timer);
+        if (far) short = "links were not followed: what they lead to is too much for one listing. Pass one as path to list it";
+        else {
+          list = list.concat(await behindLinks(namesIn(out), new Set(list), ignored));
+          if (unread) short = "some of what links lead to could not be read";
+        }
+      }
       note("files", glob ?? "*", started, list.length);
       const max = o.max ?? 2000;
       return Object.assign(list.slice(0, max), { total: list.length, complete: !short && list.length <= max, ...(short ? { cut: short } : {}) });

@@ -25,6 +25,7 @@ const push = () => {};
 
 // 1. A folder of linked kits, asked about as the investigator does: repo.at(folder), and path.
 const kits = path.join(tmp, "config", "kits");
+const all = async (r, ...a) => [...(await r.files(...a))];
 for (const k of ["watch", "clacks"]) {
   put(path.join(tmp, "src", k, "ask-kit.toml"), `name = "${k}"\n`);
   link(path.join(tmp, "src", k), path.join(kits, k));
@@ -48,19 +49,62 @@ assert.equal(round.complete, true);
 await assert.rejects(repo.at(kits).files("["), /error parsing glob/, "a glob that cannot be read is still an error");
 await assert.rejects(makeRepo({ root: here, push }).files(null, { path: "nowhere" }), /nowhere/, "and so is a folder that is not there");
 
-// 3. What git ignores stays out behind a link too.
-put(path.join(here, ".gitignore"), "node_modules/\n");
+// 3. What git ignores stays out behind a link too: a link that is ignored, and one to an ignored folder.
+put(path.join(here, ".gitignore"), "node_modules/\n/build/\n");
 put(path.join(tmp, "deps", "index.js"), "1\n");
 link(path.join(tmp, "deps"), path.join(here, "node_modules"));
-assert.deepEqual([...(await repo.files())], ["duty.md"]);
+put(path.join(here, "build", "site", "map.html"), "<p>\n");
+link("../build/site", path.join(here, "docs", "site"));
+assert.deepEqual(await all(repo), ["duty.md"]);
+assert.deepEqual(await all(repo, "**/*.html"), []);
+assert.deepEqual(await all(repo, null, { path: "build" }), ["build/site/map.html"], "a path aimed at it lists it, as before");
 
-// 4. A cited name is the only one of its kind though a link leads to it as well.
+// 4. A file of the repository is listed once, under its own name; a glob or path that only the link's
+//    name fits still finds it. A cited name is the only one of its kind though a link leads to it.
 put(path.join(here, "docs", "v2", "patrol.mjs"), "one\ntwo\nthree\n");
 link("v2", path.join(here, "docs", "latest"));
-assert.deepEqual([...(await repo.files("**/patrol.mjs"))], ["docs/latest/patrol.mjs", "docs/v2/patrol.mjs"]);
-assert.deepEqual([...(await repo.files("**/patrol.mjs", { follow: false }))], ["docs/v2/patrol.mjs"]);
+link("duty.md", path.join(here, "ROSTER.md"));
+assert.deepEqual(await all(repo), ["docs/v2/patrol.mjs", "duty.md"]);
+assert.deepEqual(await all(repo, "**/patrol.mjs"), ["docs/v2/patrol.mjs"]);
+assert.deepEqual(await all(repo, "docs/latest/**"), ["docs/latest/patrol.mjs"]);
+assert.deepEqual(await all(repo, "ROSTER.md"), ["ROSTER.md"]);
+assert.deepEqual(await all(repo, null, { path: "docs/latest" }), ["docs/latest/patrol.mjs"]);
+// The same for skills kept in one hidden folder and linked into each agent's.
+put(path.join(here, ".agents", "skills", "beat", "SKILL.md"), "walk\n");
+link("../../.agents/skills/beat", path.join(here, ".claude", "skills", "beat"));
+assert.ok((await all(repo)).includes(".claude/skills/beat/SKILL.md"));
+put(path.join(tmp, "src", "patrol", "patrol.mjs"), "one\ntwo\nthree\n");
+link(path.join(tmp, "src", "patrol"), path.join(here, "aaa"));
 const cited = await checkCitations("The patrol starts in patrol.mjs:2.", { name: "code", makeGlobals: () => ({ repo }) }, {});
 assert.match(cited.text, /docs\/v2\/patrol\.mjs:2/, "the shortened citation is given in full");
+
+// 4b. The repository's own files come first, so what links lead to cannot push them out at `max`.
+const own = ["docs/v2/patrol.mjs", "duty.md"];
+assert.deepEqual((await all(repo)).slice(0, 2), own);
+const two = await repo.files(null, { max: 2 });
+assert.deepEqual([...two], own);
+assert.equal(two.complete, false);
+
+// 4c. A bad line in a .gitignore, which ripgrep only warns of, next to a dead link: listed as before.
+const lamps = path.join(tmp, "lamps");
+execFileSync("git", ["init", "-q", lamps]);
+put(path.join(lamps, ".gitignore"), "foo[\n");
+put(path.join(lamps, "wick.txt"), "1\n");
+link("nowhere", path.join(lamps, "dead"));
+const lit = await makeRepo({ root: lamps, push }).files();
+assert.deepEqual([[...lit], lit.complete, lit.cut], [["wick.txt"], true, undefined]);
+
+// 4d. The overview counts the repository's own files.
+const overview = await (await import("../domains/code/scripts/overview.mjs")).default({ repo }, {});
+assert.deepEqual(overview.dirs, [{ dir: "docs/v2", files: 1 }]);
+
+// 4e. Something behind a link cannot be read (here a ripgrep that says so): the own files, and a note.
+const bin = path.join(tmp, "bin");
+put(path.join(bin, "rg"), `#!/bin/sh\necho wick.txt\ncase "$*" in *--follow*) echo "rg: ./far: Input/output error (os error 5)" >&2; exit 2;; esac\n`);
+fs.chmodSync(path.join(bin, "rg"), 0o755);
+const says = `import { makeRepo } from ${JSON.stringify(new URL("../domains/code/repo.mjs", import.meta.url).href)}; const l = await makeRepo({ root: ${JSON.stringify(lamps)}, push() {} }).files(); console.log(JSON.stringify([[...l], l.complete, l.cut]));`;
+const unread = execFileSync(process.execPath, ["--input-type=module", "-e", says], { encoding: "utf8", env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` } });
+assert.deepEqual(JSON.parse(unread), [["wick.txt"], false, "some of what links lead to could not be read"]);
 
 // 5. A kit folder's `exclude` is not passed by under a link's name.
 const notes = path.join(tmp, "notes");

@@ -252,7 +252,7 @@ export async function checkCitations(answer, domain, config, { max = Infinity, b
       if (there?.tree) at = makeRefRepo({ root, ref: there.commit, push: () => {} });
     } catch {}
     const read = (f, o) => (at ? at.read(f, o) : g.repo.read(path.join(root, f), o));
-    return { root, said, read, files: async () => (list ??= await (at ? at.files(undefined, { max: Infinity }) : gitFiles(root))) };
+    return { root, said, read, files: async () => (list ??= await (at ? at.files(undefined, { max: Infinity, follow: false }) : gitFiles(root))) };
   }) : [];
   let checked = 0;
   let otherRepo = 0;
