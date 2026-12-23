@@ -48,6 +48,7 @@ Written once per ask, whether it succeeded or not. `type` is `"ask"`.
 | `thread` | string | The id the router gave the ask (a task id when the ask became a task). On a follow-up sent with a task id: the id of the first ask of that conversation. |
 | `act` | boolean | The investigator could run and change things: the caller did not pass `act: false`. See [Asking for a change](ask-tool.md#asking-for-a-change-act). |
 | `ms` | number | Duration of the ask. For the CLIs that warm a session it leaves out the warm-up. |
+| `waitedMs` | number | On a follow-up to an ask that had answered early: how long it waited for the rest of that ask before its own run began. Not part of `ms`, and `startedAt` is after it. |
 | `answerChars` | number | Length of the answer text. The answer itself is not stored unless `journal.trajectories` is on. |
 | `answer` | string | Only with `journal.trajectories: true`: the answer, cut at 8,000 characters. |
 | `error` | string | On failure: the message, cut at 300 characters. |

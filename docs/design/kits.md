@@ -149,7 +149,7 @@ same path as draft, then script, then action, that turns repeated digging into a
 
 **Built (commit a3202dc, 2026-11-19):** `do` and `params` on `ask` and the router,
 `ask-kit run <kit> <script> [key=value]`, the shot held as `shots.<script>` for a `continue: true`
-ask, and early answers (`early_answer`, the partial note, `continue: true` collects the rest). A
+ask, and early answers (`early_answer`, the partial note, `continue: true` brings the rest). A
 shot runs any script the kit's REPL lists (its own, the host's folder scripts, a used kit's). The
 `[[actions]]` table that names and titles them, and picks one from the question, was built on
 2026-11-19 (src/actions.mjs).

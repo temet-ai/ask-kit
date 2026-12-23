@@ -1,6 +1,7 @@
 // A scripted OpenAI-compatible chat backend on 127.0.0.1 for tests: no network, no model.
 // Steps are replayed in order: { code } is a `repl` tool call, { tool, args } a call of another
-// tool (early_answer), { answer } the final reply, { status, error } a refusal; { delayMs } holds the reply;
+// tool (early_answer), { answer } the final reply, { status, error } a refusal; { delayMs } holds the reply,
+// { until } holds it until that promise settles;
 // { fields } adds fields to the reply's message (a model's reasoning); a function
 // (body) => step answers from what the loop sent. Every request body is kept in `requests`.
 import http from "node:http";
@@ -18,6 +19,7 @@ export async function fakeBackend(steps) {
     let step = steps[Math.min(i++, steps.length - 1)];
     if (typeof step === "function") step = step(body);
     if (step.delayMs) await new Promise((r) => setTimeout(r, step.delayMs));
+    if (step.until) await step.until;
     // { status, error }: the provider refuses the request, as OpenRouter does past a key's limit.
     if (step.status) {
       res.statusCode = step.status;

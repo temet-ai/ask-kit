@@ -342,6 +342,28 @@ const until = async (fn, ms = 10_000) => {
   await fake.close();
 }
 
+// 10. A new question sent by the task's id after its early answer: that one call returns its answer
+//     and the rest of the earlier question.
+{
+  const { fake, env } = await setUp("early-new", [
+    { delayMs: 500, tool: "early_answer", args: { answer: ANSWER } },
+    { delayMs: 600, code: '(await scripts.run("duty", { post: "Pseudopolis Yard" })).officers' },
+    { answer: "Angua is at Cable Street; Pseudopolis Yard has Sam Vimes and Carrot Ironfoundersson." },
+    { answer: "The Watch House door is oak." },
+  ]);
+  const c = modernClient(env);
+  const settle = async (r) => (r.resultType !== "task" ? r : until(async () => ((r2) => (r2.status === "working" ? null : r2.result))((await c.request("tasks/get", { taskId: r.taskId })).result)));
+  const task = (await c.ask({ question: "who is on duty at Cable Street, and who else is on duty?" })).result;
+  assert.equal(task.resultType, "task");
+  await settle(task);
+  const both = textOf(await settle((await c.ask({ question: "what is the Watch House door made of?", continue: task.taskId })).result));
+  assert.ok(both.startsWith("The Watch House door is oak."), both);
+  assert.match(both, /the rest of your earlier question, "who is on duty[\s\S]*Pseudopolis Yard has Sam Vimes/);
+  assert.match(fake.requests[3].messages.at(-2).content, /Pseudopolis Yard has Sam Vimes/, "asked in the same conversation");
+  c.close();
+  await fake.close();
+}
+
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log("ok");
 process.exit(0);
