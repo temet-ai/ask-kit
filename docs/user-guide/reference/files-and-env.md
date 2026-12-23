@@ -173,6 +173,7 @@ ask-kit sets most of these itself when it starts a server. You set them to run a
 | `ASK_KIT_CALLER` | In an investigator's server: the session it acts for, 1 to 120 characters of `A-Z a-z 0-9 . _ : -`. A snapshot made for a caller is restored only for that caller. |
 | `ASK_KIT_FULL_OUTPUT_DIR` | In an investigator's server: the folder where its client saves a tool result too long to show at once (agy's `brain/`). The REPL gets `fullOutput(file)`, which returns such a file's text and opens nothing outside the folder. `ask` sets it for an `agy-cli` investigator. |
 | `ASK_KIT_HELP_IN_PROMPT` | In an investigator's server: `1` when the investigator's prompt already holds the scripts and the typed API, so `help` lists only the variables. Set for an `agy-cli` investigator. |
+| `ASK_KIT_VIEW` | In an investigator's server: `0` when its client drops the images a tool returns, so `view` sends none and says that they were not shown. `ask` sets `0` for an `agy-cli` investigator and `1` for the others. |
 | `ASK_KIT_ACT` | In an investigator's server: `1` unless the caller passed `act: false`, so the domain builds its acting globals and the REPL has a shell. `ask` sets it for each investigator it starts; anything else is read-only. |
 | `ASK_KIT_INHERIT` | In an investigator's server: the session whose saved variables it starts from when it has none (a fork of a warm session). |
 | `ASK_KIT_CODE_ROOT` | The repository the `code` domain reads. Default: the git top level of the working directory. |

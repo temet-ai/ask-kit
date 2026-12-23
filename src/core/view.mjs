@@ -40,8 +40,8 @@ function webpSize(b) {
   return null;
 }
 
-/** Reads one image file for `view`: { path, mimeType, data (base64), width, height, bytes }, or throws why not. */
-export function readImage(file) {
+/** Reads one image file for `view`: { path, mimeType, data (base64), width, height, bytes }, or throws why not. `limits: false`: of any size. */
+export function readImage(file, { limits = true } = {}) {
   if (typeof file !== "string" || !file.trim()) throw new Error('view takes a file path or a list of them: view("shots/home-390.png")');
   const full = path.resolve(file.startsWith("~/") ? path.join(process.env.HOME ?? "", file.slice(2)) : file);
   let stat;
@@ -51,25 +51,38 @@ export function readImage(file) {
     throw new Error(`view: no file at ${full}`);
   }
   if (!stat.isFile()) throw new Error(`view: ${full} is not a file`);
-  if (stat.size > VIEW_MAX_BYTES) throw new Error(`view: ${full} is ${(stat.size / 1e6).toFixed(1)} MB; view takes images up to ${VIEW_MAX_BYTES / 1e6} MB. Take a smaller shot (one screen, a lower width, JPEG) or crop it.`);
+  if (limits && stat.size > VIEW_MAX_BYTES) throw new Error(`view: ${full} is ${(stat.size / 1e6).toFixed(1)} MB; view takes images up to ${VIEW_MAX_BYTES / 1e6} MB. Take a smaller shot (one screen, a lower width, JPEG) or crop it.`);
   const buf = fs.readFileSync(full);
   const type = TYPES.find((t) => t.is(buf));
   if (!type) throw new Error(`view: ${full} is not a PNG, JPEG, GIF or WebP image`);
   const [width, height] = type.size(buf) ?? [0, 0];
-  if (width > VIEW_MAX_SIDE || height > VIEW_MAX_SIDE) throw new Error(`view: ${full} is ${width}x${height} px; view takes images up to ${VIEW_MAX_SIDE} px a side. Take the shot without fullPage, or crop it.`);
+  if (limits && (width > VIEW_MAX_SIDE || height > VIEW_MAX_SIDE)) throw new Error(`view: ${full} is ${width}x${height} px; view takes images up to ${VIEW_MAX_SIDE} px a side. Take the shot without fullPage, or crop it.`);
   return { path: full, mimeType: type.mime, data: buf.toString("base64"), width, height, bytes: stat.size };
 }
 
-/** The REPL's `view`: reads each image into `shown` and returns a line naming them. */
-export function makeView(shown, counter) {
+/** What the investigator is told when its backend does not pass on the `n` images a cell viewed. */
+export const notShown = (n) => `[${n} image${n === 1 ? "" : "s"} not shown: this backend reads text only. Use the kit's own way to have an image looked at, if it has one; if not, say that how it looks needs a model that can see images.]`;
+
+const named = (imgs) => imgs.map((i) => `${i.path} (${i.width}x${i.height})`).join(", ");
+
+/**
+ * The REPL's `view`: reads each image into `shown` and returns a line naming them. `shows: false`: the
+ * backend drops images, so the line says they were not shown, and no limit applies.
+ */
+export function makeView(shown, counter, { shows = true } = {}) {
   return function view(files) {
     const list = (Array.isArray(files) ? files : [files]).flat();
     if (!list.length) throw new Error('view takes a file path or a list of them: view("shots/home-390.png")');
+    if (!shows) {
+      const imgs = list.map((f) => readImage(f, { limits: false }));
+      shown.push(...imgs);
+      return `[not shown: ${named(imgs)}]`;
+    }
     if (shown.length + list.length > VIEW_PER_CELL) throw new Error(`view shows at most ${VIEW_PER_CELL} images in one cell; view the rest in the next cell`);
     if (counter.n + list.length > VIEW_PER_SESSION) throw new Error(`view has shown ${counter.n} images in this investigation and takes at most ${VIEW_PER_SESSION}: answer from the ones you have seen`);
-    const imgs = list.map(readImage);
+    const imgs = list.map((f) => readImage(f));
     shown.push(...imgs);
     counter.n += imgs.length;
-    return `[showing ${imgs.length} image${imgs.length === 1 ? "" : "s"} after this result: ${imgs.map((i) => `${i.path} (${i.width}x${i.height})`).join(", ")}]`;
+    return `[showing ${imgs.length} image${imgs.length === 1 ? "" : "s"} after this result: ${named(imgs)}]`;
   };
 }

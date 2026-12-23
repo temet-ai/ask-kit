@@ -461,8 +461,10 @@ view(s.shots.map((x) => x.path));
 ```
 
 It takes up to 6 images in a cell and 20 in an investigation, each at most 8000 px a side and
-3.75 MB, the limits the Claude API sets. A backend that reads text only is told the image was not
-shown. A kit's instructions should not say that the investigator cannot see images.
+3.75 MB, the limits the Claude API sets. On a backend that reads text only (every `api` backend) or
+that drops the image (`agy-cli`), the investigator is told that it was not shown. A kit's
+instructions should not say that the investigator cannot see images; they can say what to do when
+`view` answers that an image was not shown.
 
 ## Prove it
 

@@ -33,6 +33,7 @@ import { ACTION_META, SHADOW_EVERY, asksForChange, logRun, logShadow, matchActio
 import { kitProfile } from "./report.mjs";
 import { CLAUDE_LEAN, claudeSettingsEnv, originEnv } from "./claude-cli.mjs";
 import { investigatorLimit, takeSlot } from "./slots.mjs";
+import { notShown } from "./core/view.mjs";
 import { insertQuotes, quotedIds, quotesPath, readQuotes, unknownIds } from "./quotes.mjs";
 
 // Set while a run goes on in the background (a shadow run or a hedge): `true`, or `{ last }` to
@@ -194,6 +195,8 @@ export function registerAsk(server, ctx) {
     ...(ownId ? { ASK_KIT_SESSION: ownId } : {}),
     // Off when the caller passed act: false, and for the warm session, which works for no caller.
     ASK_KIT_ACT: (inherit || ownId) && acting.getStore()?.act ? "1" : "0",
+    // Always said, so an ask an agy investigator starts (ask.kit) does not inherit agy's "0".
+    ASK_KIT_VIEW: "1",
   });
   // Every ask row says whether the ask could change things.
   const keepRow = ctx.keep;
@@ -510,12 +513,12 @@ export function registerAsk(server, ctx) {
         `${fs.readFileSync(INSTRUCTIONS, "utf8")}\n\nWork only through the \`repl\` MCP server's \`repl\` tool; do not run shell commands or read files yourself. ` +
         `The scripts and the typed API are below, so there is no need to call \`help\`. ` +
         `When a tool result says its output was truncated and gives a file, the whole output is in that file: \`fullOutput(file)\` in the REPL returns it as a string, to search or slice there. Do not answer from the preview.\n\n` +
-        `${QUOTE_HOW.trim()}\n\n${D.openWith ?? ""}${await ctx.helpText()}`,
+        `${QUOTE_HOW.trim()}\n\n${D.openWith ?? ""}${await ctx.helpText({ images: false })}`,
       mcpServers: {
         repl: {
           command: process.execPath,
           args: [SERVER],
-          env: { ...replEnv(null, `ask-${askId}`), HOME: realHome(), ASK_KIT_HELP_IN_PROMPT: "1", ASK_KIT_FULL_OUTPUT_DIR: AGY_OVERFLOW },
+          env: { ...replEnv(null, `ask-${askId}`), HOME: realHome(), ASK_KIT_HELP_IN_PROMPT: "1", ASK_KIT_FULL_OUTPUT_DIR: AGY_OVERFLOW, ASK_KIT_VIEW: "0" },
           tools: eager(["repl", "help", "reset", "load"]),
           // agy stops a tool call after 180 s unless told; a shot may take 900 s.
           timeoutSeconds: Math.max(180, Math.ceil(timeoutMs / 1000)),
@@ -820,7 +823,7 @@ export function registerAsk(server, ctx) {
             const out = await repl.callTool({ name: "repl", arguments: { code, maxChars: Number.isInteger(maxChars) && maxChars >= 200 ? Math.min(maxChars, 100_000) : 4000, timeoutSeconds } }, undefined, { timeout: timeoutSeconds * 1000 + 5000, signal });
             // This backend reads text only: an image `view` sent is named, not shown.
             const shown = out.content.filter((c) => c.type === "image").length;
-            const text = out.content.filter((c) => c.type === "text").map((c) => c.text).join("\n") + (shown ? `\n\n[${shown} image${shown === 1 ? "" : "s"} not shown: this backend reads text only. Say that how it looks needs a model that can see images.]` : "");
+            const text = out.content.filter((c) => c.type === "text").map((c) => c.text).join("\n") + (shown ? `\n\n${notShown(shown)}` : "");
             tried.push({ code, text });
             // A source that does not answer (a stopped service, a host that is off) will not come back
             // during the ask: from the second such cell the investigator is told not to wait, and after
