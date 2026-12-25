@@ -103,6 +103,8 @@ export function describeAsk({ enabled, elsewhere = [], DOMAINS, aliasLine, capLi
 }
 const jsonLinesOf = (out) => String(out).split("\n").flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
 const textOf = (out) => (out.content ?? []).map((x) => x.text ?? "").join("\n");
+// What the second provider of a fallback said, as one line of at most 400 characters.
+const oneLine = (text) => String(text).replace(/\s+/g, " ").trim().replace(/^(.{400}).+$/, "$1…");
 const acceptsTasks = (ctx) => !!ctx?.mcpReq?.envelope?.[CLIENT_CAPS]?.extensions?.[TASKS_EXT];
 
 // The tasks of one router process. `start(run)` races the ask against the delay: the ask's own
@@ -712,6 +714,11 @@ export async function serveRouter() {
     // The rest of an earlier ask comes as a part of its own. It is held here, so the caller gets it
     // even when another backend or kit answers the question it came with.
     let restOfEarlier = "";
+    // A kit's detect settings run at its first use; one that turns out unable to run here says why.
+    const failText = async (n, e) => {
+      const why = DOMAINS[n]?.index ? await loadDomain(n).then((d) => d.unavailable, () => null) : null;
+      return why ? `ask failed: ${n} cannot run here: ${why}` : `ask failed (${n}): ${e.message ?? e}`;
+    };
     const send = async (n, a) => {
       const out = await (await child(n)).callTool({ name: "ask", arguments: a }, undefined, { timeout: (timeoutSeconds ?? 300) * 1000 + 30_000, signal: job.signal, onprogress });
       if (!out._meta?.[REST_META]) return out;
@@ -719,6 +726,12 @@ export async function serveRouter() {
       restOfEarlier = `\n${out.content.at(-1).text}`;
       return { ...out, content: out.content.slice(0, -1), _meta: meta };
     };
+    // The provider asked second: its failure comes back as a reply, so the first one's answer is not lost.
+    const sendSecond = (n, a) =>
+      send(n, a).catch(async (e) => {
+        if (job.signal?.aborted) throw e;
+        return { content: [{ type: "text", text: await failText(n, e) }], isError: true };
+      });
     // One turn holds the whole ask, its fallback included: a follow-up sent meanwhile waits for both,
     // and goes to the investigator that answered in the end.
     const turn = (fn) => (root && !shot ? inTurn(root, fn) : fn());
@@ -745,24 +758,21 @@ export async function serveRouter() {
       }
       let out = await send(name, sendArgs);
       // Fallback, once: the provider held nothing for this question (its answer ended with the
-      // no-data line), so the next provider of the same capability gets the same question.
+      // no-data line), so the next provider of the same capability gets the same question. The first
+      // answer reaches the caller whatever the second one finds.
+      let first = null;
       const next = !shot && out._meta?.[NO_DATA_META] ? nextAfter(name, question)[0] : null;
       if (next) {
-        const from = name;
-        recordMisroute(SESSION, { question: question.slice(0, 500), routed: from, how, correct: next, why: "no data" });
-        journal({ question: question.slice(0, 500), domain: next, how: "fallback", from, routeMs: Date.now() - t0 });
-        remember({ domain: next, how: "fallback", question: question.slice(0, 500) });
+        first = { name, how, out, text: textOf(out) + downNote + switchNote, backend: args.backend };
+        downNote = switchNote = "";
+        recordMisroute(SESSION, { question: question.slice(0, 500), routed: name, how, correct: next, why: "no data" });
+        journal({ question: question.slice(0, 500), domain: next, how: "fallback", from: name, routeMs: Date.now() - t0 });
         name = next;
         how = "fallback";
-        for (const id of new Set([job.id, root])) if (threads.has(id)) threads.get(id).domain = next;
-        if (job.detached()) saveThreads();
         // The next provider starts the conversation anew, filed under the same id.
         const { continue: _, ...rest } = sendArgs;
-        const fresh = { ...rest, ...(root ? { thread: root } : {}) };
-        out = await send(next, fresh);
+        out = await sendSecond(next, { ...rest, ...(root ? { thread: root } : {}) });
       }
-      return out;
-      });
       // A backend that refused for its key or account (out of credit, past a limit, a bad key): the
       // next one that does not refuse answers, unless the caller named the backend itself.
       for (const tried = new Set(); !shot && out.isError; ) {
@@ -770,15 +780,33 @@ export async function serveRouter() {
         if (!refused || tried.has(refused.backend)) break;
         tried.add(refused.backend);
         refusals.set(refused.backend, { reason: refused.reason, until: Date.now() + REFUSED_FOR_MS });
-        const next = instead(refused.backend);
-        if (!next) {
+        const other = instead(refused.backend);
+        if (!other) {
           const choices = backendChoices(list, refused.backend);
           if (choices.length) out = { ...out, content: [{ type: "text", text: textOf(out) + choicesLine(choices) }] };
           break;
         }
-        moveTo(refused.backend, next.name);
-        out = await turn(() => send(name, args));
+        moveTo(refused.backend, other.name);
+        out = await (first ? sendSecond : send)(name, args);
       }
+      if (!first) return out;
+      const second = name;
+      const found = !out.isError && !out._meta?.[NO_DATA_META];
+      if (found) {
+        out = { ...out, content: [{ type: "text", text: `${textOf(out)}${switchNote}\n\n[${second} was asked second and gave the answer above]\n\n${first.name} looked first and found nothing:\n\n${first.text}` }] };
+      } else {
+        // The conversation stays with the first provider, on the backend that answered there.
+        const said = oneLine(textOf(out));
+        out = { ...first.out, content: [{ type: "text", text: `${first.text}\n\n[${second} was asked second and ${out.isError ? "failed" : "found nothing either"}: ${said}]` }] };
+        ({ name, how } = first);
+      }
+      switchNote = "";
+      const on = found ? args.backend : first.backend;
+      remember({ domain: name, how, question: question.slice(0, 500), ...(on ? { backend: on } : {}) });
+      for (const id of new Set([job.id, root])) if (threads.has(id)) Object.assign(threads.get(id), { domain: name, backend: on });
+      if (job.detached()) saveThreads();
+      return out;
+      });
       // The action that answered, kept with the route, so a correction can count against it.
       if (out._meta?.[ACTION_META]) remember({ domain: name, how, question: question.slice(0, 500), action: out._meta[ACTION_META] });
       let text = (out.content ?? []).map((x) => x.text ?? "").join("\n");
@@ -787,10 +815,7 @@ export async function serveRouter() {
       if (job.detached()) text = text.replaceAll("continue: true", `continue: "${job.id}"`);
       return { ...out, content: [{ type: "text", text: `${text}${!config.footer || ["caller", "only", "shot"].includes(how) ? "" : `\n[routed to ${name} by ${how}]`}` }] };
     } catch (e) {
-      // A kit's detect settings run at its first use; one that turns out unable to run here says why.
-      let why = null;
-      if (DOMAINS[name]?.index) why = await loadDomain(name).then((d) => d.unavailable, () => null);
-      return { content: [{ type: "text", text: (why ? `ask failed: ${name} cannot run here: ${why}` : `ask failed (${name}): ${e.message ?? e}`) + restOfEarlier }], isError: true };
+      return { content: [{ type: "text", text: (await failText(name, e)) + restOfEarlier }], isError: true };
     } finally {
       // An ask answered in the call never showed its id, so nothing can name it.
       if (job.id && !job.detached()) threads.delete(job.id);

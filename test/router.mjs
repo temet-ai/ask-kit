@@ -242,7 +242,8 @@ fs.writeFileSync(path.join(config, "config.json"), JSON.stringify(capCfg({ sessi
 assert.equal((await addDomain(twinSrc)).ties, undefined, "a pin settles it");
 
 // Fallback, once: recall holds nothing for the question (its answer ends with [no data]), so
-// sessions gets the same question; the caller sees sessions' answer, and the journal the fallback.
+// sessions gets the same question; the caller sees sessions' answer, then recall's in full and which
+// kit was asked second, and the journal the fallback.
 const fb = await fakeBackend([(body) => ({ answer: body.messages[0].content.includes("every machine") || body.messages[0].content.includes("the recall of") ? "No Claude Code session here mentions the ledger.\n[no data]" : "From the transcripts: Sam Vimes kept the ledger." })]);
 fs.writeFileSync(path.join(config, "config.json"), JSON.stringify({ ...capCfg({ sessions: {}, recall: {} }), backends: { default: "fake", list: { fake: fb.backend } } }));
 const fenv = { ...env, ASK_KIT_SESSION: "router-fallback" };
@@ -253,6 +254,7 @@ await client3.close();
 const ftext = fout.content.map((c) => c.text).join("\n");
 assert.match(ftext, /Sam Vimes kept the ledger/);
 assert.doesNotMatch(ftext, /no data/i);
+assert.match(ftext, /^From the transcripts: Sam Vimes kept the ledger\.\n\n\[sessions was asked second and gave the answer above\]\n\nrecall looked first and found nothing:\n\nNo Claude Code session here mentions the ledger\./);
 assert.equal(fb.requests.length, 2);
 assert.match(fb.requests[0].messages.at(-1).content, /end the answer with the line \[no data\]/, "a provider is told how to say it has no data");
 const frows = fs.readFileSync(path.join(state, "router", "router-fallback.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
@@ -263,13 +265,43 @@ const recallAsk = fs.readFileSync(path.join(state, "recall", "router-fallback.js
 assert.equal(recallAsk.noData, true);
 await fb.close();
 
+// Neither has data, or the second one fails: the caller gets the first answer in full and one line
+// on the second kit, and the follow-up goes back to the first kit with its conversation.
+for (const [label, second, line] of [
+  ["neither", { answer: "I searched the transcripts on this machine.\nThe ledger is not in them.\n[no data]" }, /\n\n\[sessions was asked second and found nothing either: I searched the transcripts on this machine\. The ledger is not in them\.\]/],
+  ["second-fails", { status: 400, error: { message: "the clacks tower is down" } }, /\n\n\[sessions was asked second and failed: ask failed \(fake\)[^\n]*the clacks tower is down[^\n]*\]/],
+]) {
+  const ofRecall = (body) => body.messages[0].content.includes("the recall of");
+  const FIRST = "The last typed message of session 35 is from 10:27.\n\nNone of the 32 messages names the ledger.";
+  const fb3 = await fakeBackend([(body) => (!ofRecall(body) ? second : { answer: body.messages.at(-1).content.includes("Who typed it") ? "Carrot Ironfoundersson typed it." : `${FIRST}\n[no data]` })]);
+  fs.writeFileSync(path.join(config, "config.json"), JSON.stringify({ ...capCfg({ sessions: {}, recall: {} }), backends: { default: "fake", list: { fake: fb3.backend } } }));
+  const c = new Client({ name: "test", version: "0" });
+  await c.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(ROOT, "bin", "ask-kit.mjs"), "serve"], env: { ...env, ASK_KIT_SESSION: `router-${label}` }, stderr: "inherit" }));
+  const out = await c.callTool({ name: "ask", arguments: { question: "what did we decide about the ledger yesterday?", early: false } });
+  const text = out.content.map((x) => x.text).join("\n");
+  assert.ok(!out.isError && text.startsWith(FIRST), `${label}: ${text}`);
+  assert.match(text, line, label);
+  assert.ok(fb3.requests.some((b) => !ofRecall(b)), `${label}: sessions was asked`);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(state, "router", `last-router-${label}.json`), "utf8")).domain, "recall", label);
+  const after = await c.callTool({ name: "ask", arguments: { question: "Who typed it?", continue: true, early: false } });
+  await c.close();
+  assert.match(after.content.map((x) => x.text).join("\n"), /^Carrot Ironfoundersson typed it\./, label);
+  const lastBody = fb3.requests.at(-1);
+  assert.ok(ofRecall(lastBody) && lastBody.messages.some((m) => String(m.content).includes(FIRST)), `${label}: the follow-up reached recall with its conversation`);
+  await fb3.close();
+}
+
 // A follow-up by task id, sent while its ask is still with the provider that will fall back: it
 // waits for the fallback too, then goes to the investigator that answered, with the conversation.
 {
   const isRecall = (body) => body.messages[0].content.includes("every machine") || body.messages[0].content.includes("the recall of");
   const fb2 = await fakeBackend([
     (body) =>
-      isRecall(body)
+      body.messages.at(-1).content.includes("Who rang it")
+        ? { answer: "Nobby Nobbs rang it." }
+        : !isRecall(body) && body.messages.at(-1).content.includes("the bell")
+        ? { answer: "No transcript names the bell.\n[no data]" }
+        : isRecall(body)
         ? { delayMs: 1200, answer: "No Claude Code session here mentions the ledger.\n[no data]" }
         : { answer: body.messages.at(-1).content.includes("Who checked it") ? "Carrot Ironfoundersson checked it." : "From the transcripts: Sam Vimes kept the ledger." },
   ]);
@@ -317,6 +349,13 @@ await fb.close();
   assert.ok(isRecall(fb2.requests[0]) && !isRecall(fb2.requests[1]), "the ask fell back from recall to sessions");
   assert.ok(!isRecall(fb2.requests[2]), "the follow-up went to sessions, which answered");
   assert.ok(fb2.requests[2].messages.some((m) => String(m.content).includes("Sam Vimes kept the ledger")), "with the conversation it follows");
+  // Neither has data: a follow-up by task id goes back to recall, with its conversation.
+  const bell = (await request("tools/call", { name: "ask", arguments: { question: "what did we decide about the bell yesterday?", early: false } })).result;
+  assert.equal(bell.resultType, "task");
+  const rang = (await request("tools/call", { name: "ask", arguments: { question: "Who rang it?", continue: bell.taskId, early: false } })).result;
+  assert.match(await done(bell.taskId), /^No Claude Code session here mentions the ledger\.\n\n\[sessions was asked second and found nothing either: No transcript names the bell\.\]/);
+  assert.match(await (rang.resultType === "task" ? done(rang.taskId) : rang.content[0].text), /Nobby Nobbs rang it/);
+  assert.ok(isRecall(fb2.requests[5]) && fb2.requests[5].messages.some((m) => String(m.content).includes("mentions the ledger")), "the follow-up went to recall with its conversation");
   proc.kill();
   await fb2.close();
 }
