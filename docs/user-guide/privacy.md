@@ -30,6 +30,11 @@
 - When you set `escalate` or `hedge` in the config, a slow ask also goes to that second backend:
   the question, and for `escalate` the code of the cells already run with the start of each
   result. A backend's `body` fields go with each of its requests.
+- When a Claude Code session starts, the plugin runs `git fetch` in each kit under
+  `~/.config/ask-kit/kits` that is a git checkout, if the last fetch was more than an hour ago, so
+  each kit's git host sees a fetch from this machine. An update that changes a kit's
+  `package.json` or `package-lock.json` also runs `npm install` there. `ask-kit kit update` does the
+  same when you run it. Nothing of yours is in either request beyond your git and npm sign-in.
 - `ask-kit gallery` queries GitHub's search API. `ask-kit doctor` lists each provider's models.
 
 Nothing else. There is no telemetry.
@@ -103,6 +108,7 @@ that CLI's service under its own terms, and the sessions appear in its history.
   how long it took, its one-line notice or its error, and what its script returned, cut at 2,000
   characters). The plugin's SessionStart hook adds that notice, one line, to the session when the
   warm-up has run; nothing else from it reaches the session.
+- `~/.local/state/ask-kit/kits-updated.json` holds the time the kits were last fetched.
 - The skills, agent and rule it installed into your agents, each listed with its hash in
   `installed.json`.
 

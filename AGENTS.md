@@ -209,7 +209,8 @@ agent (three skills, the `ask-kit-tuner` agent, the when-to-ask rule), tracked b
 files are left alone. `plugin/`, `.claude-plugin/` and `gemini-extension.json` package the same
 things as a Claude Code plugin and a Gemini CLI extension. `src/when.mjs` holds the
 words that say when to ask and the plugin's SubagentStart hook, and `src/warm.mjs` its async SessionStart hook, which runs the warm-ups (the
-code map, and any kit's `[warm]` script) in a detached process.
+code map, and any kit's `[warm]` script) in a detached process and, when the kits were last
+fetched over an hour ago, `ask-kit kit update` in another.
 
 ### Where to read before changing something
 

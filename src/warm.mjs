@@ -12,6 +12,8 @@
 // SessionStart hook runs `ask-kit plugin warm` with async: true: it starts `ask-kit warm` as a
 // detached process (which outlives a `claude -p` session), waits for it, and prints at most one
 // line, which Claude Code hands the session on its next turn. Nothing else reaches the session.
+// The hook also brings the kits to their upstream when they were last fetched over an hour ago
+// (startKitUpdate in src/update.mjs), and the kits' own warm-ups then run on the updated kits.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -23,6 +25,8 @@ const BIN = path.join(ROOT, "bin", "ask-kit.mjs");
 // How long the hook waits for the warm-ups, and how long one warm-up may run before it is stopped.
 const WAIT_MS = 15 * 60_000;
 const RUN_MS = 10 * 60_000;
+// How long the kits' warm-ups wait for a kit update before they run on the kits as they are.
+const KITS_WAIT_MS = 60_000;
 
 /** What a warm-up declaration must hold; problems as text (src/kits.mjs readManifest uses it). */
 export function checkWarm(w) {
@@ -36,7 +40,7 @@ export function checkWarm(w) {
   return problems;
 }
 
-/** The enabled domains and kits that declare a warm-up script: [{ name, script, params, notice }]. */
+/** The enabled domains and kits that declare a warm-up script: [{ name, script, params, notice, kit }]. */
 export async function warmups(config = loadConfig({ required: false })) {
   const { findKit, readManifest } = await import("./kits.mjs");
   const { domainDirs } = await import("./domains.mjs");
@@ -44,8 +48,9 @@ export async function warmups(config = loadConfig({ required: false })) {
   for (const [name, d] of Object.entries(config?.domains ?? {})) {
     if (!d || typeof d !== "object" || d.enabled === false) continue;
     let w = null;
+    let kit = null;
     try {
-      const kit = findKit(name);
+      kit = findKit(name);
       if (kit) w = readManifest(kit).warm ?? null;
       else {
         // A domain module says it in `warm`; the code domain's builds the map.
@@ -55,7 +60,7 @@ export async function warmups(config = loadConfig({ required: false })) {
     } catch {
       continue;
     }
-    if (w?.script) out.push({ name, script: w.script, params: w.params ?? {}, notice: w.notice ?? null });
+    if (w?.script) out.push({ name, script: w.script, params: w.params ?? {}, notice: w.notice ?? null, kit: !!kit });
   }
   return out;
 }
@@ -86,22 +91,30 @@ export async function runWarmup(w, config) {
 }
 
 /**
- * Every warm-up for `folder`, one after another, in this process. The code domain reads its
+ * Every warm-up for `folder`, one after another, in this process: the built-in domains' first, then
+ * the kits', which wait up to a minute for `kitUpdate` (a promise) to end. The code domain reads its
  * repository from ASK_KIT_CODE_ROOT, so it is set to `folder` before any domain loads. Each result
  * is kept in STATE_ROOT/warmups/<name>-<folder>.json.
  */
-export async function runWarmups(folder, { config = loadConfig({ required: false }), only } = {}) {
+export async function runWarmups(folder, { config = loadConfig({ required: false }), only, kitUpdate } = {}) {
   process.env.ASK_KIT_CODE_ROOT = folder;
-  const list = (await warmups(config)).filter((w) => !only || only.includes(w.name));
+  const listed = async (kit) => (await warmups(config)).filter((w) => w.kit === kit && (!only || only.includes(w.name)));
   const results = [];
-  for (const w of list) {
+  const warm = async (w) => {
     const r = await runWarmup(w, config);
     results.push(r);
     try {
       fs.mkdirSync(warmDir(), { recursive: true, mode: 0o700 });
       fs.writeFileSync(path.join(warmDir(), `${slug(w.name)}-${slug(folder)}.json`), JSON.stringify({ ...r, folder, at: new Date().toISOString() }) + "\n", { mode: 0o600 });
     } catch {}
+  };
+  for (const w of await listed(false)) await warm(w);
+  if (kitUpdate && (await listed(true)).length) {
+    let timer;
+    await Promise.race([kitUpdate, new Promise((r) => (timer = setTimeout(r, KITS_WAIT_MS)))]);
+    clearTimeout(timer);
   }
+  for (const w of await listed(true)) await warm(w); // read again: an update may have changed them
   return results;
 }
 
@@ -136,8 +149,9 @@ const CALLER_VARS = ["ASK_KIT_SESSION", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_
 
 /**
  * The plugin's async SessionStart hook. In a git repository, with ask-kit set up and at least one
- * warm-up declared, it starts `ask-kit warm <repo> --out <file>` detached, waits for it, and prints
- * one line of hook JSON naming what is ready. It prints nothing otherwise, and never fails.
+ * warm-up declared, it starts `ask-kit warm <repo> --update-kits --out <file>` detached, waits for
+ * it, and prints one line of hook JSON naming what is ready. Otherwise it starts only the kit
+ * update, when one is due, and prints nothing. It never fails.
  */
 export async function pluginWarmHook({ waitMs = WAIT_MS } = {}) {
   try {
@@ -146,13 +160,15 @@ export async function pluginWarmHook({ waitMs = WAIT_MS } = {}) {
     if (!config) return;
     const { gitTop } = await import("../domains/code/repo.mjs");
     const root = gitTop(input.cwd || process.cwd());
-    if (!root || root === path.parse(root).root) return;
-    if (!(await warmups(config)).length) return;
+    if (!root || root === path.parse(root).root || !(await warmups(config)).length) {
+      (await import("./update.mjs")).startKitUpdate();
+      return;
+    }
     fs.mkdirSync(warmDir(), { recursive: true, mode: 0o700 });
     const out = path.join(warmDir(), `run-${process.pid}-${Date.now()}.json`);
     const env = { ...process.env };
     for (const k of CALLER_VARS) delete env[k];
-    const child = spawn(process.execPath, [BIN, "warm", root, "--out", out], { cwd: root, env, detached: true, stdio: "ignore", windowsHide: true });
+    const child = spawn(process.execPath, [BIN, "warm", root, "--update-kits", "--out", out], { cwd: root, env, detached: true, stdio: "ignore", windowsHide: true });
     const exited = await new Promise((resolve) => {
       const t = setTimeout(() => resolve(false), waitMs);
       child.on("exit", () => {

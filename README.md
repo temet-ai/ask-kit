@@ -139,12 +139,14 @@ investigator also goes, with the working directory and what each investigator an
 router's model (the investigator's unless you chose another). Through the `claude` CLI it sends
 ask-kit's own system prompt, without your CLAUDE.md, rules, skills, hooks or plugins, and each of
 the investigator's requests carries a header with the kit's name, the ask's id and the id of the
-session that asked. Keys, tokens and passwords in transcript excerpts are masked before the model sees them. There's no telemetry. Everything it keeps is under `~/.config/ask-kit/` and `~/.local/state/ask-kit/`,
+session that asked. Keys, tokens and passwords in transcript excerpts are masked before the model sees them. There's no telemetry. When a Claude Code session starts, the plugin fetches the
+git checkouts among your kits from their own remotes, at most once an hour, and runs `npm install` in
+one whose packages changed. Everything it keeps is under `~/.config/ask-kit/` and `~/.local/state/ask-kit/`,
 including each ask's conversation with its investigator, the model's reasoning included, and the rows it kept to quote in its answer (kept for follow-ups; one per ask for a day when the agent takes tasks; agy's own copy for a day on an `agy-cli` backend), the clipped prompts `ask-kit gaps` caches from your transcripts, a digest of each
 session `find-sessions` matched (title, first prompt, top words), the code map of each repository
 `ask` answers about (paths, line numbers, the identifiers on each line and the definitions; no
 source lines), the process id of each ask-kit server whose investigator is
-running (`investigators/`), and, for the one in 20
+running (`investigators/`), the time your kits were last fetched, and, for the one in 20
 action answers that a model checks in the background, both answers. Each ask's journal row
 holds how many of the answer's citations resolved, and the ones that did not (a path and line,
 or a session and event); the check reads local files and transcripts only. Script results with an

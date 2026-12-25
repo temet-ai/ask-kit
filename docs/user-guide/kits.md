@@ -196,7 +196,9 @@ prime = "Get ready to answer questions about builds. Call `help`, then reply: re
 - With the Claude Code plugin, an async SessionStart hook (`ask-kit plugin warm`) starts every
   enabled kit's warm-up in a separate process when a session starts in a git repository, and does
   not hold the session up. When they have run, the session gets one line naming each `notice`,
-  on its next turn. A warm-up with no notice adds nothing.
+  on its next turn. A warm-up with no notice adds nothing. When the kits were last fetched more than
+  an hour ago, the hook first [updates them](command-line.md#the-claude-code-plugins-hooks), and the
+  kits' warm-ups wait up to a minute for that.
 - `ask-kit warm [folder]` runs them in the foreground and prints how each went.
 - The script gets the kit's globals and params as in an ask, with `act` off, and runs in the
   session's repository. Write what it builds where the kit's other scripts read it, such as a file
