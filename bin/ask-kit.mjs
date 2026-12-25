@@ -430,7 +430,14 @@ async function warm() {
   const { gitTop } = await import("../domains/code/repo.mjs");
   const root = gitTop(folder) ?? folder;
   const { runWarmups } = await import("../src/warm.mjs");
-  const results = await runWarmups(root);
+  // --update-kits is the hook's: the kits are brought to their upstream first, when that is due.
+  let kitUpdate = null;
+  if (flag("update-kits")) {
+    try {
+      kitUpdate = (await import("../src/update.mjs")).startKitUpdate();
+    } catch {}
+  }
+  const results = await runWarmups(root, { kitUpdate });
   if (typeof flag("out") === "string") fs.writeFileSync(flag("out"), JSON.stringify(results) + "\n", { mode: 0o600 });
   const text = flag("json")
     ? JSON.stringify(results, null, 2)

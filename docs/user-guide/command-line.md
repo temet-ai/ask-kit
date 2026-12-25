@@ -107,6 +107,13 @@ ask-kit: the code map of shop-api is ready (812 files): `ask` with about: "code"
 
 Outside a git repository, before setup, or with no warm-up declared, it adds nothing.
 
+The same hook updates your kits. When the last fetch was more than an hour ago, it runs
+`ask-kit kit update` in a process of its own, in or outside a git repository. Each kit that is a git
+checkout is brought to its upstream, fast-forward only. A kit stays as it is when it has commits of
+its own, when the update would overwrite changes in it, or when its remote does not answer. The code
+map does not wait for the update. The kits' own warm-ups wait up to a minute for it, so that they
+run on the updated kits. When no kit could be fetched, the next session start tries again.
+
 ## ask-kit mine
 
 `ask-kit mine <kit>` turns the questions behind a kit's hand lookups into draft bench rows, so a

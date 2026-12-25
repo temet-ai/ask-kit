@@ -186,7 +186,7 @@ console.log(JSON.stringify({ session_id: "carrot", result: process.argv.includes
 }
 
 // 5b. The kit has nothing for the new question and the kit it falls back to cannot start: the caller
-//     gets the error, and the rest.
+//     gets the first kit's answer, a line saying the second one failed, and the rest.
 {
   const covers = (priority) => `\n[[provides]]\ncapability = "duty-roster"\npriority = ${priority}\n`;
   const { ask } = await setUp("fallback", { fake: [early, cell(10), { answer: REST }, { answer: "Nothing about a door here.\n[no data]" }] }, { router: true, domains: { watch: {}, lamps: {} }, prepare(kits) {
@@ -198,7 +198,8 @@ console.log(JSON.stringify({ session_id: "carrot", result: process.argv.includes
   await ask({ question: FIRST });
   const r = await ask({ question: NEW, continue: true });
   const text = textOf(r);
-  assert.ok(r.isError && /^ask failed \(lamps\)/.test(text), text);
+  assert.ok(!r.isError && text.startsWith("Nothing about a door here."), text);
+  assert.match(text, /\[lamps was asked second and failed: ask failed \(lamps\)/);
   assert.ok(text.includes(REST), text);
 }
 

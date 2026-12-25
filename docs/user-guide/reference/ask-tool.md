@@ -71,7 +71,7 @@ In this order, first match wins:
 | `model` | `router.backend` is set and its one-word answer names an enabled domain. |
 | `timeout` | The router model did not answer within `router.timeoutMs`: session history (`sessions`) answers. |
 | `rules` | The model call failed or said something else, or no router model is set. Keyword rules: past-work words first, then kit `keywords`, then code words, else the first enabled domain. |
-| `fallback` | The domain chosen answered with no data, and the next provider of its capability answered instead. |
+| `fallback` | The domain chosen answered with no data, and the next provider of its capability was asked second. |
 | `down` | The kit chosen names its service (`up` in its manifest) and the service was not answering, so the next provider of its capability got the question without the kit being asked. The answer ends with a line saying so. |
 
 Then capabilities: when the domain chosen by `caller`, `pattern`, `model`, `timeout` or `rules`
@@ -80,7 +80,14 @@ agent the question names ("a codex session" goes to a provider whose `covers` in
 or to the highest priority when it names none. The routing record keeps the first choice in
 `resolvedFrom`. An `about` that corrects the router within two minutes is used as given. When the
 provider's answer ends with the line `[no data]`, the router asks the next provider once
-(`fallback`) and returns that answer.
+(`fallback`) and returns both answers:
+
+- When the second provider found something, its answer comes first, then a line saying it was asked
+  second, then `<first> looked first and found nothing:` with the first provider's answer in full.
+  A follow-up goes to the second provider.
+- When the second provider has no data either, or fails, the first provider's answer comes first,
+  then one line naming the second provider with what it said (400 characters at most) or its error.
+  A follow-up goes to the first provider.
 
 A kit's `route_hint` that names a domain not enabled here (`ops`, `mike`) is rewritten before the
 router model reads it: `mike` and `sessions` become the past-work domain, other names are dropped.

@@ -96,8 +96,8 @@ scope of the question: Claude Code history to mike when mike is there, a Codex s
 mike.
 
 - **Fallback, once.** When the winner says it has no data for the question (a session it
-  doesn't hold), the next provider gets the same question. It happens once, and the journal
-  records it.
+  doesn't hold), the next provider gets the same question. It happens once, the caller gets both
+  answers, and the journal records it.
 - **Pin.** `domains.<kit>.priority` in the config overrides the manifest.
 - **Tie.** Two providers with the same capability, overlapping `covers` and the same priority
   are an error in `doctor` and `kit install`, naming both kits.

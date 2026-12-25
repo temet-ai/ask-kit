@@ -69,6 +69,7 @@ slashes removed and every other run of characters outside `A-Z a-z 0-9 . _ -` tu
 | `<STATE_ROOT>/code-map/checkout-<root>.json.gz` | the same | One checkout's files whose content differs from its tree's map, in the same form, and which tree that was. Removed after 60 days unused. |
 | `<STATE_ROOT>/code-map/<tree>.lock` | the same | Held while a map is built from nothing, so a second process waits for it instead of building it again. |
 | `<STATE_ROOT>/warmups/<name>-<folder>.json` | `ask-kit warm`, the plugin's SessionStart hook | The last warm-up of one domain or kit for one folder: `name`, `ok`, `ms`, `notice`, `error`, `folder`, `at` and what its script returned (2,000 characters at most). |
+| `<STATE_ROOT>/kits-updated.json` | `ask-kit kit update`, the plugin's SessionStart hook | `{ at }`: when the kits here were last fetched. A session start updates them when that is over an hour ago. Removed when no kit could be fetched. Safe to delete. |
 
 `<session>` is the file-safe form of the session id the server runs under. A calling agent's own
 server uses the caller's session id. An investigator's REPL uses `ask-<uuid>` for `api` and
