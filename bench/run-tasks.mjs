@@ -13,11 +13,15 @@
 //     [--set sessions|code|all] [--repos ask-kit=<clone>,omarchy=<clone>] [--only id,id] \
 //     [--parallel 4] [--timeout 600] [--note " (Ignore session ...)"]
 //
+// The caller goes on from an early answer, so `answer` is that one; `ms`, `costUsd` and `cells` are
+// those of the whole run, which the row waits for, and `earlyMs` is when the early answer went out.
+//
 // --parallel caps how many asks run at once in tasks and nowait mode. One router per (domain, repo).
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { loadQuestions } from "./paths.mjs";
+import { finishedRow } from "./rows.mjs";
 
 const arg = (name, dflt) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -73,26 +77,6 @@ function client(env, cwd, takesTasks) {
   return { request, close: () => child.kill() };
 }
 
-// The newest "ask" row for this question, from the domain servers' journals.
-function askRow(session, question) {
-  const hits = [];
-  const walk = (d) => {
-    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-      const full = path.join(d, e.name);
-      if (e.isDirectory() && e.name !== "warm" && e.name !== "router") walk(full);
-      else if (e.name === `${session}.jsonl`) hits.push(full);
-    }
-  };
-  walk(process.env.ASK_KIT_STATE);
-  let found = {};
-  for (const f of hits)
-    for (const l of fs.readFileSync(f, "utf8").trim().split("\n")) {
-      const e = JSON.parse(l);
-      if (e.type === "ask" && e.question === question && (!found.ts || e.ts > found.ts)) found = e;
-    }
-  return found;
-}
-
 const groups = new Map();
 for (const q of qs) {
   const key = q.domain === "code" ? `code:${q.repo}` : q.domain;
@@ -108,7 +92,42 @@ for (const [key, list] of groups) {
   const c = client({ ...process.env, ASK_KIT_SESSION: session, ...(repo ? { ASK_KIT_CODE_ROOT: cwd } : {}) }, cwd, mode !== "serial");
   const t0 = Date.now();
   const sent = new Map(); // question id → { taskId, done: Promise }
+  const recorded = []; // the rows still to write: one waits for its run's last journal line
   let working = 0;
+
+  const record = async ({ q, question, entry, first, result, failure, sentMs, heldMs, wallMs, text }) => {
+    const footer = text.match(/\n\n\[[a-z]+ · [^\]]+\]\s*$/);
+    const answer = footer ? text.slice(0, footer.index).trim() : text;
+    const j = await finishedRow(process.env.ASK_KIT_STATE, session, { match: (r) => r.question === question, waitMs: timeoutSeconds * 1000 });
+    const row = {
+      id: q.id,
+      domain: q.domain,
+      repo: repo ?? null,
+      backend: j.backend ?? backend ?? null,
+      run: mode,
+      mode,
+      continued: !!q.followupOf,
+      task: entry.taskId,
+      ok: !failure && !result?.isError,
+      partial: !!j.partial,
+      atLimit: !!j.atLimit,
+      sentAtMs: sentMs - t0,
+      heldMs,
+      wallMs,
+      earlyMs: j.earlyMs ?? null,
+      ms: j.ms ?? null,
+      costUsd: j.costUsd ?? null,
+      cells: j.cells ?? null,
+      turns: j.turns ?? null,
+      usage: j.usage ?? null,
+      missteps: j.missteps ?? null,
+      error: j.error ?? (failure || result?.isError ? answer.slice(0, 300) : null),
+      callerChars: question.length + text.length + (entry.taskId ? JSON.stringify(first).length : 0),
+      answer,
+    };
+    fs.appendFileSync(out, JSON.stringify(row) + "\n");
+    console.log(`${mode} ${q.id.padEnd(24)} ${row.ok ? "ok " : "ERR"}${row.partial ? " partial" : ""} held ${(heldMs / 1000).toFixed(1)}s answer ${Math.round(wallMs / 1000)}s $${(row.costUsd ?? 0).toFixed(4)} ${row.cells ?? "-"} cells`);
+  };
 
   const ask = async (q) => {
     const question = q.domain === "sessions" ? q.question + note : q.question;
@@ -145,36 +164,7 @@ for (const [key, list] of groups) {
       working--;
       const wallMs = Date.now() - sentMs;
       const text = failure ?? textOf(result);
-      const footer = text.match(/\n\n\[[a-z]+ · [^\]]+\]\s*$/);
-      const answer = footer ? text.slice(0, footer.index).trim() : text;
-      const j = askRow(session, question);
-      const row = {
-        id: q.id,
-        domain: q.domain,
-        repo: repo ?? null,
-        backend: j.backend ?? backend ?? null,
-        run: mode,
-        mode,
-        continued: !!q.followupOf,
-        task: entry.taskId,
-        ok: !failure && !result?.isError,
-        partial: !!j.partial,
-        atLimit: !!j.atLimit,
-        sentAtMs: sentMs - t0,
-        heldMs,
-        wallMs,
-        ms: j.ms ?? null,
-        costUsd: j.costUsd ?? null,
-        cells: j.cells ?? null,
-        turns: j.turns ?? null,
-        usage: j.usage ?? null,
-        missteps: j.missteps ?? null,
-        error: j.error ?? (failure || result?.isError ? answer.slice(0, 300) : null),
-        callerChars: question.length + text.length + (entry.taskId ? JSON.stringify(first).length : 0),
-        answer,
-      };
-      fs.appendFileSync(out, JSON.stringify(row) + "\n");
-      console.log(`${mode} ${q.id.padEnd(24)} ${row.ok ? "ok " : "ERR"}${row.partial ? " partial" : ""} held ${(heldMs / 1000).toFixed(1)}s answer ${Math.round(wallMs / 1000)}s $${(row.costUsd ?? 0).toFixed(4)} ${row.cells ?? "-"} cells`);
+      recorded.push(record({ q, question, entry, first, result, failure, sentMs, heldMs, wallMs, text }));
     })();
     // In serial mode, and whenever the call itself carried the answer, the caller had it before going on.
     if (!entry.taskId) await entry.done;
@@ -185,5 +175,6 @@ for (const [key, list] of groups) {
   await Promise.all([...sent.values()].map((e) => e.done));
   fs.appendFileSync(out.replace(/\.jsonl$/, ".groups.jsonl"), JSON.stringify({ mode, group: key, questions: list.length, elapsedMs: Date.now() - t0 }) + "\n");
   console.log(`${mode} ${key}: ${list.length} questions in ${Math.round((Date.now() - t0) / 1000)}s`);
+  await Promise.all(recorded);
   c.close();
 }

@@ -8,11 +8,12 @@
 //
 // From the stream it records cost, time, turns, tool calls, and the context: the first request's
 // input (system prompt, tools, question) and the largest request's, whose difference is what the
-// digging added to the agent's own context.
+// digging added to the agent's own context. The answer is all the caller said to the question.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { loadQuestions } from "./paths.mjs";
+import { callerAnswer } from "./rows.mjs";
 
 const arg = (name, dflt) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -130,7 +131,7 @@ for (const q of qs) {
     contextFirst: ctx[0] ?? null,
     contextPeak: ctx.length ? Math.max(...ctx) : null,
     usage: { input: u.input_tokens ?? 0, cacheRead: u.cache_read_input_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0, output: u.output_tokens ?? 0 },
-    answer: String(result.result ?? r.err.slice(0, 500)),
+    answer: callerAnswer(r.events) || String(result.result ?? r.err.slice(0, 500)),
   };
   lastSession = result.session_id ?? lastSession;
   fs.appendFileSync(out, JSON.stringify(row) + "\n");

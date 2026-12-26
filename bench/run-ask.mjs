@@ -7,11 +7,16 @@
 //
 // Follow-ups (followUp: <id>) run right after their parent with continue: true, in the same caller
 // session. Each (backend, run, domain, repo) gets its own caller session id, starting with "bench".
+//
+// An ask that answers early (the main fact, while its run goes on) is followed by "the rest" before the
+// next question. The row then holds the run's own answer, cost, cells and time; `earlyMs` and
+// `earlyAnswer` are what the caller had first, and when.
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import fs from "node:fs";
 import path from "node:path";
 import { loadQuestions } from "./paths.mjs";
+import { finishedRow } from "./rows.mjs";
 
 const arg = (name, dflt) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -34,27 +39,10 @@ const qs = spec.questions.filter((q) => (set === "all" || q.domain === set) && (
 
 const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
 const slug = (s) => s.replace(/[^A-Za-z0-9._-]/g, "-");
-
-// The newest "ask" line for this caller session, from the domain server's journal.
-function lastAsk(session) {
-  const files = [];
-  const walk = (d) => {
-    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-      const full = path.join(d, e.name);
-      if (e.isDirectory() && e.name !== "warm") walk(full);
-      else if (e.name === `${slug(session)}.jsonl`) files.push(full);
-    }
-  };
-  walk(process.env.ASK_KIT_STATE);
-  for (const f of files) {
-    const lines = fs.readFileSync(f, "utf8").trim().split("\n").reverse();
-    for (const l of lines) {
-      const e = JSON.parse(l);
-      if (e.type === "ask") return e;
-    }
-  }
-  return {};
-}
+const FOOTER = /\n\n\[[a-z]+ · [^\]]+\]\s*$/;
+// The end of an early answer, and the line under the rest of one (src/ask.mjs).
+const EARLY = /\n\n\[partial: more is coming: ask again with continue: true\][\s\S]*$/;
+const REST_NOTE = /\n\n\[the rest of your earlier question; [^\]]*\]\s*$/;
 
 // Group: one server per (domain, repo).
 const groups = new Map();
@@ -87,22 +75,30 @@ for (const [key, list] of groups) {
     const cont = !!q.followupOf;
     const question = q.domain === "sessions" ? q.question + (spec.sessionsNote ?? "") : q.question;
     const started = Date.now();
-    let text = "";
-    let isError = false;
-    try {
-      const res = await client.callTool({ name: "ask", arguments: { question, backend, timeoutSeconds, ...(cont ? { continue: true } : {}) } }, undefined, {
-        timeout: (timeoutSeconds + 120) * 1000,
-      });
-      text = res.content.map((c) => c.text).join("\n");
-      isError = !!res.isError;
-    } catch (e) {
-      text = `ERROR ${e.message}`;
-      isError = true;
+    const send = async (args) => {
+      try {
+        const res = await client.callTool({ name: "ask", arguments: { backend, timeoutSeconds, ...args } }, undefined, { timeout: (timeoutSeconds + 120) * 1000 });
+        return { text: res.content.map((c) => c.text).join("\n"), isError: !!res.isError };
+      } catch (e) {
+        return { text: `ERROR ${e.message}`, isError: true };
+      }
+    };
+    let { text, isError } = await send({ question, ...(cont ? { continue: true } : {}) });
+    let callerChars = question.length + text.length;
+    let earlyMs = null;
+    let earlyAnswer = null;
+    if (!isError && EARLY.test(text)) {
+      earlyMs = Date.now() - started;
+      earlyAnswer = text.replace(EARLY, "").trim();
+      ({ text, isError } = await send({ question: "the rest", continue: true }));
+      callerChars += "the rest".length + text.length;
+      text = text.replace(REST_NOTE, "");
     }
     const wallMs = Date.now() - started;
-    const footer = text.match(/\n\n\[[a-z]+ · [^\]]+\]\s*$/);
+    const footer = text.match(FOOTER);
     const answer = footer ? text.slice(0, footer.index).trim() : text;
-    const j = lastAsk(session);
+    // The run is over once its rest has come; its journal line is written just before that.
+    const j = await finishedRow(process.env.ASK_KIT_STATE, slug(session), { waitMs: 5000 });
     const row = {
       id: q.id,
       domain: q.domain,
@@ -115,6 +111,8 @@ for (const [key, list] of groups) {
       partial: !!j.partial,
       atLimit: !!j.atLimit,
       wallMs,
+      earlyMs,
+      ...(earlyAnswer == null ? {} : { earlyAnswer }),
       ms: j.ms ?? null,
       costUsd: j.costUsd ?? null,
       cells: j.cells ?? null,
@@ -123,12 +121,12 @@ for (const [key, list] of groups) {
       warm: j.warm ?? null,
       missteps: j.missteps ?? null,
       error: j.error ?? (isError ? answer.slice(0, 300) : null),
-      callerChars: question.length + text.length,
+      callerChars,
       toolChars,
       answer,
     };
     fs.appendFileSync(out, JSON.stringify(row) + "\n");
-    console.log(`${backend} r${run} ${q.id.padEnd(24)} ${row.ok ? "ok " : "ERR"}${row.partial ? " partial" : ""} ${Math.round(wallMs / 1000)}s $${(row.costUsd ?? 0).toFixed(4)} ${row.cells ?? "-"} cells`);
+    console.log(`${backend} r${run} ${q.id.padEnd(24)} ${row.ok ? "ok " : "ERR"}${row.partial ? " partial" : ""} ${earlyMs == null ? "" : `early ${Math.round(earlyMs / 1000)}s, `}${Math.round(wallMs / 1000)}s $${(row.costUsd ?? 0).toFixed(4)} ${row.cells ?? "-"} cells`);
   }
   await client.close();
 }
