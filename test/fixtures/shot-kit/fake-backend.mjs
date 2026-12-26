@@ -2,7 +2,7 @@
 // Steps are replayed in order: { code } is a `repl` tool call, { tool, args } a call of another
 // tool (early_answer), { answer } the final reply, { status, error } a refusal; { delayMs } holds the reply,
 // { until } holds it until that promise settles;
-// { fields } adds fields to the reply's message (a model's reasoning); a function
+// { cost } is what the reply cost, in dollars; { fields } adds fields to the reply's message (a model's reasoning); a function
 // (body) => step answers from what the loop sent. Every request body is kept in `requests`.
 import http from "node:http";
 
@@ -32,7 +32,7 @@ export async function fakeBackend(steps) {
       : { role: "assistant", content: step.answer ?? "" };
     Object.assign(message, step.fields ?? {});
     res.setHeader("content-type", "application/json");
-    res.end(JSON.stringify({ choices: [{ message, finish_reason: call ? "tool_calls" : "stop" }], usage: { prompt_tokens: 10, completion_tokens: 5, cost: 0 } }));
+    res.end(JSON.stringify({ choices: [{ message, finish_reason: call ? "tool_calls" : "stop" }], usage: { prompt_tokens: 10, completion_tokens: 5, cost: step.cost ?? 0 } }));
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const url = `http://127.0.0.1:${server.address().port}/v1`;

@@ -21,6 +21,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { CONFIG_FILE, ROOT, STATE_ROOT, VERSION, callerSession, loadConfig, resolveKey, slug } from "./config.mjs";
 import { indexDomain, loadDomain } from "./domains.mjs";
+import { installedNote } from "./installed.mjs";
 import { API_PRESETS } from "./providers.mjs";
 import { AGY_HOME, agyEnv, agySettings, agyWorkspace } from "./agy.mjs";
 import { parseDo } from "./shots.mjs";
@@ -822,6 +823,15 @@ export async function serveRouter() {
     }
   };
 
+  // The next answer after an upgrade says that this session runs the version before it. A script's
+  // result is passed on as it is, and a cancelled ask reaches nobody.
+  const upgraded = installedNote();
+  const answerAndNote = async (input, ctx, job) => {
+    const out = await answer(input, ctx, job);
+    const note = input.do || job.signal?.aborted ? "" : upgraded();
+    return note ? { ...out, content: [{ type: "text", text: textOf(out) + note }] } : out;
+  };
+
   // One server per connection, from the same factory for both protocol revisions; the state above is shared.
   // Described: the domains that fit the caller's folder; the others are named, and every one stays in `about`'s enum.
   const told = describeAsk({ enabled: listed, elsewhere, DOMAINS, aliasLine, capLines, tasks: Boolean(afterMs) });
@@ -862,8 +872,8 @@ export async function serveRouter() {
       },
       (input, ctx) => {
         const signal = ctx?.mcpReq?.signal;
-        if (!afterMs || !acceptsTasks(ctx)) return answer(input, ctx, { signal, task: false, detached: () => false, note() {} });
-        return board.start({ timeoutMs: (input.timeoutSeconds ?? 300) * 1000 + 30_000, signal, after: input.wait === false && !input.do ? 0 : afterMs, run: (job) => answer(input, ctx, { ...job, task: true }) });
+        if (!afterMs || !acceptsTasks(ctx)) return answerAndNote(input, ctx, { signal, task: false, detached: () => false, note() {} });
+        return board.start({ timeoutMs: (input.timeoutSeconds ?? 300) * 1000 + 30_000, signal, after: input.wait === false && !input.do ? 0 : afterMs, run: (job) => answerAndNote(input, ctx, { ...job, task: true }) });
       },
     );
     // The Tasks extension's two methods; an id this process does not hold is the invalid-params error the extension names.

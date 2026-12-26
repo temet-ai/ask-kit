@@ -15,6 +15,13 @@ its package was renamed, doctor writes the registration again; restart the agent
 check the table in [What init puts in each agent](command-line.md#what-init-puts-in-each-agent)
 for where the tool should be registered for that agent.
 
+## A session still runs the old version after an upgrade
+
+An agent starts `ask` once and keeps it, so a session that was open before an upgrade stays on the
+version it started with. From 0.14.0 on, the next answer in that session says so. In Claude Code with the ask-kit
+plugin, run `/reload-plugins`, or start a new session if it has no terminal of its own (`claude -p`);
+restart any other agent.
+
 ## Codex drops the call after a minute
 
 Codex stops tool calls at 60 seconds by default. Setup sets `tool_timeout_sec = 600` for `ask` in
