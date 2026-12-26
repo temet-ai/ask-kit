@@ -286,6 +286,7 @@ of the answer, and `isError` stays `false`.
 | `[answered near the time limit: if something is missing, ask again with continue: true]` | It answered with under 30 seconds left, or within two calls of the repeat stop. |
 | `[partial: more is coming: ask again with continue: true]` | An early answer: the investigation carries on. |
 | `[the rest of your earlier question, "<question>":]` | What follows is the rest of an ask that answered early. The text before it answers what you asked now. |
+| `[ask-kit <version> is installed, and this session still runs <version>: ...]` | ask-kit was upgraded while the session was open. The line names what loads the new version: `/reload-plugins` or a new session for the Claude Code plugin, a restart of the agent otherwise. It comes once for each version, and never with a `do` result. |
 
 ## Errors
 
