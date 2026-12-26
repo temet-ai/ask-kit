@@ -18,7 +18,7 @@ for where the tool should be registered for that agent.
 ## A session still runs the old version after an upgrade
 
 An agent starts `ask` once and keeps it, so a session that was open before an upgrade stays on the
-version it started with. The next answer in that session says so. In Claude Code with the ask-kit
+version it started with. From 0.14.0 on, the next answer in that session says so. In Claude Code with the ask-kit
 plugin, run `/reload-plugins`, or start a new session if it has no terminal of its own (`claude -p`);
 restart any other agent.
 

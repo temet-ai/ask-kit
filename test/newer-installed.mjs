@@ -20,6 +20,8 @@ const record = (...entries) => fs.writeFileSync(path.join(plugins, "installed_pl
 const cached = (v) => path.join(plugins, "cache", "temet-ai", "ask-kit", v);
 
 let fake;
+let held = null; // while set, the backend holds its reply until `release`
+let release;
 try {
   // ---- Which version is installed ----
   const npm = install(path.join(tmp, "npm"), "1.0.0");
@@ -32,8 +34,18 @@ try {
   assert.equal(newerInstalled(old, "1.0.0"), null);
   record({ version: "1.1.0", installPath: install(cached("1.1.0"), "1.1.0") });
   assert.deepEqual(newerInstalled(old, "1.0.0"), { version: "1.1.0", plugin: true });
-  record({ version: "1.1.0", installPath: cached("1.1.0") }, { version: "1.0.0", installPath: old, scope: "project" });
-  assert.equal(newerInstalled(old, "1.0.0"), null, "still installed for a project");
+  // Other projects can have an install of their own; the session's project comes before the user's.
+  const forYard = (v) => ({ scope: "local", projectPath: path.join(tmp, "yard"), version: v, installPath: cached(v) });
+  const forUser = (v) => ({ scope: "user", version: v, installPath: cached(v) });
+  const yard = path.join(tmp, "yard", "cells");
+  record(forYard("0.9.0"), forUser("1.1.0"));
+  assert.equal(newerInstalled(old, "1.0.0", tmp).version, "1.1.0", "another project's install is not this session's");
+  assert.equal(newerInstalled(old, "1.0.0", yard).version, "0.9.0");
+  record(forYard("1.0.0"), forUser("1.1.0"));
+  assert.equal(newerInstalled(old, "1.0.0", yard), null, "this project stays on the running version");
+  assert.equal(newerInstalled(old, "1.0.0", tmp).version, "1.1.0");
+  record(forYard("1.1.0"));
+  assert.equal(newerInstalled(old, "1.0.0", tmp), null, "installed for another project only");
   record();
   assert.equal(newerInstalled(old, "1.0.0"), null, "uninstalled");
   fs.rmSync(old, { recursive: true });
@@ -47,13 +59,23 @@ try {
   record({ version, installPath: root });
   const config = path.join(tmp, "config");
   fs.cpSync(path.join(REPO, "test", "fixtures", "shot-kit"), path.join(config, "kits", "watch"), { recursive: true });
-  fake = await fakeBackend([{ answer: "Angua is on duty." }]);
+  fake = await fakeBackend([() => ({ answer: "Angua is on duty.", until: held })]);
   fs.writeFileSync(path.join(config, "config.json"), JSON.stringify({ version: 1, sources: [], backends: { default: "fake", list: { fake: fake.backend } }, domains: { watch: {} }, router: false }));
   const client = new Client({ name: "test", version: "0" });
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(root, "bin", "ask-kit.mjs"), "serve"], env: { ...process.env, ASK_KIT_CONFIG: config, ASK_KIT_STATE: path.join(tmp, "state"), ASK_KIT_SESSION: "installed" }, stderr: "inherit" }));
   const ask = async (args = { question: "who is on duty?" }) => (await client.callTool({ name: "ask", arguments: args })).content.map((c) => c.text).join("\n");
   assert.equal(await ask(), "Angua is on duty.");
   record({ version: "99.0.0", installPath: cached("99.0.0") });
+  // A cancelled ask reaches nobody, so the line waits for the next answer.
+  held = new Promise((r) => (release = r));
+  const cancel = new AbortController();
+  const cancelled = client.callTool({ name: "ask", arguments: { question: "who is on duty?" } }, undefined, { signal: cancel.signal }).catch(() => "cancelled");
+  for (const before = fake.requests.length; fake.requests.length === before; ) await new Promise((r) => setTimeout(r, 20));
+  cancel.abort();
+  assert.equal(await cancelled, "cancelled");
+  await new Promise((r) => setTimeout(r, 300));
+  release();
+  held = null;
   assert.doesNotMatch(await ask({ do: "watch.duty", params: { post: "Cable Street" } }), /99\.0\.0/, "a script's result is passed on as it is");
   assert.equal(await ask(), `Angua is on duty.\n\n[ask-kit 99.0.0 is installed, and this session still runs ${version}: /reload-plugins or a new session loads it]`);
   assert.equal(await ask(), "Angua is on duty.", "said once");

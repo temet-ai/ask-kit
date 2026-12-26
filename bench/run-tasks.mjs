@@ -15,6 +15,7 @@
 //
 // The caller goes on from an early answer, so `answer` is that one; `ms`, `costUsd` and `cells` are
 // those of the whole run, which the row waits for, and `earlyMs` is when the early answer went out.
+// A follow-up's reply can carry the rest of its parent's answer; its `answer` leaves that out.
 //
 // --parallel caps how many asks run at once in tasks and nowait mode. One router per (domain, repo).
 import { spawn } from "node:child_process";
@@ -44,6 +45,7 @@ const spec = loadQuestions();
 const note = arg("note", spec.sessionsNote ?? "");
 const qs = spec.questions.filter((q) => (set === "all" || q.domain === set) && (!only || only.includes(q.id) || only.includes(q.followupOf)));
 const TASKS = "io.modelcontextprotocol/tasks";
+const REST = /\n+\[the rest of your earlier question, "[\s\S]*$/; // src/ask.mjs
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const textOf = (r) => (r?.content ?? []).map((c) => c.text).join("\n");
 
@@ -97,7 +99,7 @@ for (const [key, list] of groups) {
 
   const record = async ({ q, question, entry, first, result, failure, sentMs, heldMs, wallMs, text }) => {
     const footer = text.match(/\n\n\[[a-z]+ · [^\]]+\]\s*$/);
-    const answer = footer ? text.slice(0, footer.index).trim() : text;
+    const answer = (footer ? text.slice(0, footer.index) : text).replace(REST, "").trim();
     const j = await finishedRow(process.env.ASK_KIT_STATE, session, { match: (r) => r.question === question, waitMs: timeoutSeconds * 1000 });
     const row = {
       id: q.id,

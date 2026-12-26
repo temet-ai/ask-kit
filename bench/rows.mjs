@@ -24,16 +24,19 @@ export function askRows(state, session) {
 /**
  * The journal row of the newest ask that `match` accepts, once its run is over: an ask that answered
  * early has a first row (`early`, no cost or cells) and, when its run ends, a second with the same
- * `startedAt`. Waits up to waitMs for that one, else returns the early row with an `error`.
+ * `startedAt`. Waits up to waitMs for that one, else returns the early row with an `error`. Either way
+ * `earlyMs` is when the early answer went out.
  */
 export async function finishedRow(state, session, { match = () => true, waitMs = 0 } = {}) {
   for (const end = Date.now() + waitMs; ; await sleep(200)) {
     const rows = askRows(state, session).filter(match);
     const last = rows.at(-1);
-    if (!last?.early) return last ?? {};
-    const final = rows.find((r) => !r.early && r.startedAt === last.startedAt);
-    if (final) return final;
-    if (Date.now() >= end) return { ...last, error: "answered early, and the run's last journal line never came" };
+    if (!last) return {};
+    const run = rows.filter((r) => r.startedAt === last.startedAt);
+    const early = run.find((r) => r.early);
+    const final = run.findLast((r) => !r.early);
+    if (final) return early ? { earlyMs: early.ms, ...final } : final;
+    if (Date.now() >= end) return { ...last, earlyMs: last.ms, ms: null, error: "answered early, and the run's last journal line never came" };
   }
 }
 

@@ -153,7 +153,8 @@ A row holds:
 |---|---|
 | `id`, `domain`, `repo`, `backend`, `run`, `position`, `continued` | Which question, and where it ran in the run. `position` 0 of run 1 is the cold question. |
 | `ok`, `partial`, `atLimit`, `error` | Whether the ask finished, ran out of steps or time, and the error if any. |
-| `wallMs` | Time as the caller saw it. |
+| `wallMs` | Time until the caller had the whole answer. |
+| `earlyMs`, `earlyAnswer` | When the ask answered early: the time until that answer, and its text. `answer` and the journal's numbers are those of the whole run. |
 | `ms`, `costUsd`, `cells`, `turns`, `usage`, `warm`, `missteps` | The numbers from ask-kit's own [journal](../reference/journal.md#ask-record). |
 | `callerChars`, `toolChars` | The question plus answer size, and the size of the `ask` tool's description and schema. The report turns them into tokens added to the caller's context. |
 | `answer` | The answer text without the footer line. |

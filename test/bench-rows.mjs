@@ -33,9 +33,9 @@ const STEPS = [
   // The last question of the set answers early too: its run goes on when nothing more is asked.
   early("In rota.js."), cell(1200), { answer: "In rota.js; Sam Vimes edits it.", cost: 0.5 },
 ];
-const setUp = async (name) => {
+const setUp = async (name, steps = STEPS) => {
   // The OpenRouter preset is the one whose replies carry their cost; its address is the scripted backend's.
-  const fake = await fakeBackend(STEPS);
+  const fake = await fakeBackend(steps);
   const config = path.join(tmp, name, "config");
   fs.mkdirSync(config, { recursive: true });
   fs.writeFileSync(path.join(config, "config.json"), JSON.stringify({ version: 1, sources: [], backends: { default: "fake", list: { fake: { ...fake.backend, preset: "openrouter" } } }, domains: { code: {} }, router: false }));
@@ -77,6 +77,17 @@ try {
       assert.ok(rows[id].earlyMs > 0 && rows[id].earlyMs < rows[id].ms, `${id}: early at ${rows[id].earlyMs} ms, the run took ${rows[id].ms} ms`);
     }
     assert.equal(rows.w01f.costUsd, 0.125);
+    assert.equal(rows.w01f.answer, "Eight hours.", "without the rest of its parent, which came in the same reply");
+    await fake.close();
+  }
+  // A run that fails after its early answer keeps the early time, and its row has the error.
+  for (const [script, args] of [["run-ask.mjs", ["--backend", "fake"]], ["run-tasks.mjs", ["--mode", "serial"]]]) {
+    const { fake, env, out } = await setUp(`failed-${script}`, [early("In rota.js."), { status: 400, error: { message: "bad request" }, delayMs: 300 }]);
+    const r = await run(script, [...args, "--only", "w02", "--out", out, "--repos", `watch=${repo}`, "--timeout", "60"], env);
+    assert.equal(r.code, 0, r.err);
+    const [row] = rowsOf(out);
+    assert.match(row.error, /bad request/, script);
+    assert.ok(row.earlyMs > 0, `${script}: ${row.earlyMs}`);
     await fake.close();
   }
   // run-baseline: `claude -p`, whose last message is a remark on a late notification (w01) or the answer

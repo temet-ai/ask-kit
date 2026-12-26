@@ -10,9 +10,10 @@ const read = (f) => JSON.parse(fs.readFileSync(f, "utf8"));
  * { version, plugin } of the ask-kit that a new session would run, when that is another version than
  * `running`; else null. npm replaces the files under `root`. Claude Code gives each version of a
  * plugin its own folder, <plugins>/cache/<marketplace>/<plugin>/<version>, and names the one in use
- * in <plugins>/installed_plugins.json.
+ * in <plugins>/installed_plugins.json: one entry for the user, and one for each project (`projectPath`)
+ * that has an install of its own. The entry for the project `cwd` is in comes before the user's.
  */
-export function newerInstalled(root = ROOT, running = VERSION) {
+export function newerInstalled(root = ROOT, running = VERSION, cwd = process.cwd()) {
   try {
     const { version } = read(path.join(root, "package.json"));
     if (version !== running) return { version, plugin: false };
@@ -20,8 +21,9 @@ export function newerInstalled(root = ROOT, running = VERSION) {
     const plugin = path.dirname(root);
     const market = path.dirname(plugin);
     const installs = read(path.join(market, "..", "..", "installed_plugins.json")).plugins?.[`${path.basename(plugin)}@${path.basename(market)}`] ?? [];
-    if (!installs.length || installs.some((i) => i.installPath === root || i.version === running)) return null;
-    return { version: installs[0].version, plugin: true };
+    const inside = (dir) => cwd === dir || cwd.startsWith(dir + path.sep);
+    const mine = installs.find((i) => i.projectPath && inside(i.projectPath)) ?? installs.find((i) => !i.projectPath);
+    return !mine || mine.version === running ? null : { version: mine.version, plugin: true };
   } catch {
     return null; // not installed that way, or the record cannot be read
   }

@@ -128,7 +128,9 @@ Every file in the repository except `docs/`, `package-lock.json` and the notices
 | File | What it holds |
 |---|---|
 | [bench/run-ask.mjs](https://github.com/temet-ai/ask-kit/blob/main/bench/run-ask.mjs) | Runs the question set through `ask`, one MCP server per domain, and writes one JSONL row per question. |
+| [bench/run-tasks.mjs](https://github.com/temet-ai/ask-kit/blob/main/bench/run-tasks.mjs) | Runs the question set through the router in three modes (in the call, as tasks, all at once) and records how long the caller is held. |
 | [bench/run-baseline.mjs](https://github.com/temet-ai/ask-kit/blob/main/bench/run-baseline.mjs) | Runs the same questions with the agent digging for itself (`claude -p` with its read tools, no `ask`). |
+| [bench/rows.mjs](https://github.com/temet-ai/ask-kit/blob/main/bench/rows.mjs) | What the runners share: an ask's finished journal row, and the caller's answer in a `claude -p` stream. |
 | [bench/grade.mjs](https://github.com/temet-ai/ask-kit/blob/main/bench/grade.mjs) | Grades result rows with an LLM judge; writes `<in>.graded.jsonl`. |
 | [bench/report.mjs](https://github.com/temet-ai/ask-kit/blob/main/bench/report.mjs) | Builds the tables for `RESULTS.md` from the graded files, applying `hand-grades.json`. |
 | [bench/redact.mjs](https://github.com/temet-ai/ask-kit/blob/main/bench/redact.mjs) | Copies raw results into `bench/results/` with home paths and private terms replaced. |

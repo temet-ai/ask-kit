@@ -824,11 +824,11 @@ export async function serveRouter() {
   };
 
   // The next answer after an upgrade says that this session runs the version before it. A script's
-  // result is passed on as it is.
+  // result is passed on as it is, and a cancelled ask reaches nobody.
   const upgraded = installedNote();
   const answerAndNote = async (input, ctx, job) => {
     const out = await answer(input, ctx, job);
-    const note = input.do ? "" : upgraded();
+    const note = input.do || job.signal?.aborted ? "" : upgraded();
     return note ? { ...out, content: [{ type: "text", text: textOf(out) + note }] } : out;
   };
 
