@@ -38,8 +38,9 @@ export const domain = {
   },
   // Per question: a commit it names ("at origin/main", "on branch issue-106", "at 1a2b3c4") is what
   // the answer comes from, said in its header; with none named, the header says when the checkout
-  // is behind its upstream or origin's default branch, as last fetched.
-  forQuestion: (question) => questionContext(ROOT, question),
+  // is behind its upstream or origin's default branch, as last fetched. Another worktree it names is
+  // read at its HEAD; a follow-up keeps the commit or worktree of the ask it continues.
+  forQuestion: (question, { previous } = {}) => questionContext(ROOT, question, { previous }),
   // Looked up before the first model call. With no `match` it never answers by itself and never
   // claims a route: its pattern is found in any question, and `lookup` returns null (so nothing is
   // added) when the question names nothing the repository holds.
@@ -73,7 +74,8 @@ export const domain = {
     "and the answer, not for the searching. Good for: where is X defined or used, is there a setting/flag/env var for Y, how does Z work, " +
     "what calls this, when and why did this change, which files would a change to W touch. " +
     "It answers about this checkout, uncommitted edits included; to be answered from another commit, name it in the question: " +
-    "\"at origin/main\", \"on branch issue-106\", \"at 1a2b3c4\" (a branch, remote branch, tag or sha already fetched). " +
+    "\"at origin/main\", \"on branch issue-106\", \"at 1a2b3c4\" (a branch, remote branch, tag or sha already fetched), or another worktree of it by its path. " +
+    "A follow-up stays at that commit or worktree. " +
     "When the checkout is behind origin, the answer's first line says by how many commits. It can also make a change you ask for " +
     "(edit files, run a program, commit); act: false keeps it read-only.",
   serverInstructions:

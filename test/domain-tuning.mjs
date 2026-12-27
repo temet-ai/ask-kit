@@ -106,7 +106,7 @@ try {
   assert.equal(await lookup({ repo }, { question: "How many officers are there?" }), null);
   assert.match(await lookup({ repo }, { question: "relievePost and dismissPost" }), /Not found: dismissPost/);
   assert.match(await lookup({ repo }, { question: 'what throws "no relief tonight", and what is in src/patrol.mjs?' }), /rota\.mjs:6 throw new Error[\s\S]*/);
-  assert.match(await lookup({ repo }, { question: "see src/patrol.mjs:4" }), /## src\/patrol\.mjs:1-9\n1\timport/);
+  assert.match(await lookup({ repo }, { question: "see src/patrol.mjs:4" }), /## src\/patrol\.mjs:1-8\n1\timport/);
   const n = named("In `Watch::relieve()` and (walkTheBeat) see src/rota.mjs:11, /srv/city and \"no relief tonight\"");
   assert.deepEqual(n.names, ["relieve", "walkTheBeat"]);
   assert.deepEqual([n.files, n.folders, n.quotes], [["src/rota.mjs:11"], ["/srv/city"], ["no relief tonight"]]);

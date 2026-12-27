@@ -56,12 +56,15 @@ from it instead:
 ask where retry_limit is read at origin/main
 ask what calls handleRefund on branch issue-106
 ask how the parser handles tabs at 1a2b3c4
+ask what calls handleRefund in .claude/worktrees/refunds
 ```
 
 The answer then opens with the commit it came from. Searches, reads, callers and history come from
-that commit's objects in git, as last fetched; the kit never fetches. When no commit is named and
-the checkout is behind its upstream or `origin/main`, the answer's first line says by how many
-commits.
+that commit's objects in git, as last fetched; the kit never fetches. Another worktree of the
+repository is read at its last commit, and its uncommitted files from its folder. A follow-up stays
+at the commit or worktree of the answer it continues, until it names another one or "this checkout".
+When no commit is named and the checkout is behind its upstream or `origin/main`, the answer's first
+line says by how many commits.
 
 ## When to ask and when to read
 

@@ -35,7 +35,7 @@ const HOSTLIKE = /^[\w-]+(\.[\w-]+)*\.(com|org|net|io|dev|ai|co|uk|local|invalid
 // (`app/(tabs)/exercises/[id]/page.tsx`, `pages/[...slug].tsx`); a group holds no slash or colon,
 // so a Markdown link `[text](path:12)` and a citation in parentheses `(path:12)` still start at the path.
 const GROUP = String.raw`\[{1,2}[\w.-]+\]{1,2}|\([\w.-]+\)`;
-const PATH_CITATION = new RegExp(String.raw`(?<![\w/.:@~-])((?:\.{0,2}\/)?(?:[\w@.-]|${GROUP})+(?:\/(?:[\w@.+-]|${GROUP})+)*\.[A-Za-z]\w{0,9}):(\d+)(?:-(\d+))?(?!\d)`, "g");
+const PATH_CITATION = new RegExp(String.raw`(?<![\w/.:@~-])((?:\.{0,3}\/)?(?:[\w@.-]|${GROUP})+(?:\/(?:[\w@.+-]|${GROUP})+)*\.[A-Za-z]\w{0,9}):(\d+)(?:-(\d+))?(?!\d)`, "g");
 const NAMED_PATH = new RegExp(String.raw`(?:(?:[\w@.+-]|${GROUP})+\/)+(?:[\w@.+-]|${GROUP})+\.[A-Za-z]\w{0,9}`, "g");
 
 /** The `path:line` citations in `text`: [{ key, file, from, to }], first mention of each only. */
@@ -66,13 +66,15 @@ export function eventCitations(text) {
   return [...out.values()];
 }
 
-// The line is in the file. A file that ends with a newline reports one more (empty) line than it has.
+// The line is in the file.
 async function hasLine(c, file, g) {
   const r = await g.repo.read(file, { from: c.to, to: c.to });
   if (r.missing) throw new Error(r.missing); // the code domain notes a path that is not there instead of throwing
-  return c.to <= r.lines && !(c.to === r.lines && r.text.replace(/^\d+\t/, "") === "");
+  return c.to <= r.lines;
 }
 
+// A path without its lead: "./", "/", or the ".../" a model puts for the folders it left out.
+const shortOf = (file) => file.replace(/^(\.{0,3}\/)+/, "");
 const endsWithPath = (full, short) => full === short || full.endsWith(`/${short}`);
 
 // The names a line of the answer is about: what it puts in backticks, and words written as code is (snake_case, camelCase).
@@ -100,7 +102,7 @@ async function byContent(c, hits, said, read) {
 
 // The file a shortened path means: the one named in full in the answer, else the only one that ends so, else by its content.
 async function fullPath(c, named, filesOf, said, read) {
-  const short = c.file.replace(/^(\.{0,2}\/)+/, "");
+  const short = shortOf(c.file);
   if (c.file.startsWith("../") || !short) return null;
   const inAnswer = [...named].filter((f) => f !== short && endsWithPath(f, short));
   const hits = inAnswer.length === 1 ? inAnswer : (await filesOf()).filter((f) => endsWithPath(f, short));
@@ -167,7 +169,7 @@ export function namedRepos(question, answer, root) {
 // In another repository: the only file of its own that ends so, among several the one whose longer
 // path the answer gives, else by its content.
 async function fullPathIn(c, named, o) {
-  const short = c.file.replace(/^(\.{0,2}\/)+/, "");
+  const short = shortOf(c.file);
   if (c.file.startsWith("../") || !short) return null;
   const all = (await o.files()).filter((f) => endsWithPath(f, short));
   const hits = all.length > 1 ? all.filter((f) => [...named].some((n) => n !== short && endsWithPath(n, short) && endsWithPath(f, n))) : all;
@@ -215,12 +217,14 @@ async function resolves(c, g, eventsOf, filesOf, named, others, said) {
  * add to the reply ("" when every checked citation resolved), `text` the answer with each shortened
  * path that was found written in full (`expanded` of them).
  */
-export async function checkCitations(answer, domain, config, { max = Infinity, budgetMs = BUDGET_MS, question = "", ref = null } = {}) {
+export async function checkCitations(answer, domain, config, { max = Infinity, budgetMs = BUDGET_MS, question = "", ref = null, folders = [] } = {}) {
   const text = String(answer ?? "");
   if (!text || !["code", "sessions"].includes(domain?.name)) return null;
   let g;
+  let disk; // the repository's files as they are, also when `g.repo` reads a commit
   try {
     g = domain.makeGlobals({ push: () => {}, config });
+    disk = g.repo;
     // An answer from a commit the question named cites that commit's lines.
     if (ref && g.repo?.ref) g = { ...g, repo: g.repo.ref(ref) };
   } catch {
@@ -239,21 +243,27 @@ export async function checkCitations(answer, domain, config, { max = Infinity, b
   // Every file: a listing cut short would miss the one cited, or take a shared name for the only one.
   // Once each: a link would give a file a second name, and the one cited would no longer be the only one.
   const filesOf = () => (files ??= g.repo.files(undefined, { max: Infinity, follow: false }));
-  const named = new Set(String(text).match(NAMED_PATH) ?? []);
+  const named = new Set((String(text).match(NAMED_PATH) ?? []).map(shortOf));
   // The answer's lines a citation stands in: all of them, so one that means two files is not given either.
   const lines = text.split("\n");
   const said = (c) => lines.filter((l) => l.includes(c.key)).join("\n");
   // Other repositories the question or the answer names, read at the commit the question names when
   // they have it, else as they are on disk: their files are listed once, when needed.
-  const others = g.repo?.read ? namedRepos(question, text, g.repo.root).map((root) => {
-    let list = null, at = null;
+  // `folders` are other worktrees the domain found the question to be about.
+  const roots = g.repo?.read ? [...new Set([...folders.map(real), ...namedRepos(question, text, g.repo.root)])] : [];
+  const others = roots.flatMap((root) => {
+    let at = null;
     try {
       const { ref: there } = refInQuestion(root, question);
       if (there?.tree) at = makeRefRepo({ root, ref: there.commit, push: () => {} });
     } catch {}
-    const read = (f, o) => (at ? at.read(f, o) : g.repo.read(path.join(root, f), o));
-    return { root, said, read, files: async () => (list ??= await (at ? at.files(undefined, { max: Infinity }) : gitFiles(root))) };
-  }) : [];
+    // At the commit first, then on disk: "worktree x compared to origin/main" cites both.
+    return (at ? [at, null] : [null]).map((from) => {
+      let list = null;
+      const read = (f, o) => (from ? from.read(f, o) : disk.read(path.join(root, f), o));
+      return { root, said, read, files: async () => (list ??= await (from ? from.files(undefined, { max: Infinity }) : gitFiles(root))) };
+    });
+  });
   let checked = 0;
   let otherRepo = 0;
   const failed = [];

@@ -90,6 +90,35 @@ try {
   assert.deepEqual(named("what runs on startup, at least once?"), {}, "plain words that name no branch");
   assert.deepEqual(named("where is it on branch carrot-ironfoundersson"), { unknown: "carrot-ironfoundersson" });
 
+  assert.equal(named(`At the merged Watch ${newHead.slice(0, 9)}, who calls ringBell?`).ref?.commit, newHead, "a sha a few words after at");
+  assert.equal(named(`In current main ${newHead.slice(0, 9)}, who calls ringBell?`).ref?.commit, newHead);
+  assert.equal(named(`Read only git show ${newHead}:<path>. Who calls ringBell?`).ref?.commit, newHead);
+  for (const q of [`what changed since ${newHead.slice(0, 9)}?`, `what changed in ${newHead.slice(0, 9)}?`, `at the desk, after ${newHead.slice(0, 9)}, who rings?`, `list the changes on it in ${newHead.slice(0, 9)}..main`]) assert.deepEqual(named(q), {}, `${q}: about the commit, not at it`);
+
+  // ---- another worktree of the repository ----
+  const wt = path.join(watch, ".claude/worktrees/watch-12");
+  w("worktree", "add", "-q", "-b", "night-watch", wt, "origin/issue-106");
+  const wtHead = gitIn(wt)("rev-parse", "HEAD");
+  for (const q of ["In .claude/worktrees/watch-12, where is lightLamp?", `Review ${wt} compared to origin/main: where is lightLamp?`, `Read ${wt}/src/lamp.mjs: what is there?`, "In watch-12, where is lightLamp?"]) {
+    const n = named(q);
+    assert.deepEqual([n.ref?.commit, n.worktree?.path], [wtHead, wt], q);
+  }
+  assert.equal(named(`In .claude/worktrees/watch-12 commit ${newHead.slice(0, 9)}, where is shutGate?`).ref?.commit, newHead, "the commit said right after the worktree");
+  assert.equal(named("On origin/main (worktree .claude/worktrees/watch-12), where is shutGate?").worktree, undefined, "a ref named first wins");
+  for (const q of ["what does watch-12 mean?", "may I delete .claude/worktrees/watch-12-* now?", "where is .claude/worktrees/watch-99?"]) assert.deepEqual(named(q), {}, q);
+  assert.deepEqual(refInQuestion(wt, `In ${wt}, where is lightLamp?`), {}, "the session's own worktree is its checkout");
+  const inTree = questionContext(watch, "In .claude/worktrees/watch-12, where is lightLamp?");
+  assert.match(inTree.header, /^\[Answered at worktree watch-12, commit [0-9a-f]{10}, .*that worktree's files, not this checkout's\.\]$/);
+  assert.deepEqual([inTree.ref, inTree.folders], [wtHead, [wt]]);
+  assert.doesNotMatch(inTree.rules, /uncommitted/);
+  put(wt, "src/lantern.mjs", "export const OIL = 1;\n");
+  assert.match(questionContext(watch, "In .claude/worktrees/watch-12, where is OIL?").rules, /uncommitted changes in src\/lantern\.mjs: read those from /);
+  // A follow-up keeps the worktree or commit of the ask it continues, until it names another or the checkout.
+  assert.match(questionContext(watch, "and who calls it?", { previous: inTree.carry }).header, /^\[Continues the answer at worktree watch-12/);
+  assert.equal(questionContext(watch, "and who calls it?", { previous: `at ${newHead}` }).ref, newHead);
+  assert.equal(questionContext(watch, "and at origin/main?", { previous: inTree.carry }).ref, newHead);
+  assert.equal(questionContext(watch, "and in this checkout?", { previous: inTree.carry }).ref, undefined);
+
   // ---- the repository at a commit: searches, files and reads differ from the checkout ----
   const push = () => {};
   const repo = withAt(readOnly(makeRepo({ root: watch, push, noteMissing: true })), { push, act: false });
@@ -111,6 +140,7 @@ try {
   assert.deepEqual([...(await repo.files("*.mjs", { path: "src" }))], ["src/clock.mjs", "src/desk.mjs", "src/watch.mjs"]);
   assert.match(at.read("src/watch.mjs", { from: 7, to: 7 }).text, /^7\texport function soundAlarm\(noise\) \{$/);
   assert.match(repo.read("src/watch.mjs", { from: 1, to: 1 }).text, /= 30;/);
+  assert.deepEqual([repo.read("src/watch.mjs").lines, repo.read("src/watch.mjs").to, at.read("src/watch.mjs").lines], [5, 5, 9], "the newline that ends a file is not a line of its own");
   assert.match(at.read("src/gate.mjs").text, /shutGate/);
   assert.match(repo.read("src/gate.mjs").text, /^NO SUCH PATH src\/gate\.mjs/);
   assert.match(at.read("src/lamp.mjs").text, /^NO SUCH PATH src\/lamp\.mjs at origin\/main/);
@@ -181,6 +211,10 @@ try {
   assert.deepEqual(cited.journal, { checked: 1, failed: 0 });
   const uncited = await checkCitations("shutGate is at src/gate.mjs:4.", code, {}, { question: "q" });
   assert.equal(uncited.journal.failed, 1, "the checkout has no such line");
+  const treeCited = await checkCitations(`lightLamp is at src/lamp.mjs:1, OIL at lantern.mjs:1 and ${wt}/src/lantern.mjs:1; not src/lamp.mjs:2.`, code, {}, { question: "q", ref: inTree.ref, folders: inTree.folders });
+  assert.deepEqual(treeCited.journal.failedList, ["src/lamp.mjs:2"], "a worktree's commit and its uncommitted files");
+  const dotted = await checkCitations("shutGate is at .../gate.mjs:4.", code, {}, { question: "q", ref: newHead });
+  assert.equal(dotted.text, "shutGate is at src/gate.mjs:4.", "a path shortened with dots is given in full");
 
   // ---- the whole ask: header first, the investigator told the commit ----
   let cell = "1";
@@ -208,9 +242,9 @@ try {
   delete env.ASK_KIT_ACT;
   const client = new Client({ name: "test", version: "0" });
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(ROOT, "src/server.mjs")], env, cwd: watch, stderr: "inherit" }));
-  const ask = async (question, code) => {
+  const ask = async (question, code, more = {}) => {
     cell = code;
-    const r = await client.callTool({ name: "ask", arguments: { question, early: false } });
+    const r = await client.callTool({ name: "ask", arguments: { question, early: false, ...more } });
     return r.content.map((c) => c.text).join("\n");
   };
   try {
@@ -220,6 +254,9 @@ try {
     assert.doesNotMatch(a, /did not resolve/, "its citation is checked at the commit");
     const sent = JSON.stringify(requests.at(-1).messages);
     assert.match(sent, new RegExp(`answer from that commit \\(${newHead}\\)`), "the investigator is told which commit");
+    a = await ask("and who calls it?", `"src/gate.mjs:4"`, { continue: true });
+    assert.match(a, /^\[Continues the answer at [0-9a-f]{10}/, "a follow-up stays at the commit");
+    assert.doesNotMatch(a, /did not resolve/);
     a = await ask("how does ringBell work?", `repo.read("src/watch.mjs", { from: 3, to: 5 }).text.split("\\n")[1]`);
     assert.match(a, /^\[This checkout \(HEAD [0-9a-f]{10} on main\) is 2 commits behind origin\/main/, "an unnamed question says the checkout is behind");
     assert.match(a, /result: 4\t {2}return "clang";/, "and is answered from the checkout");
