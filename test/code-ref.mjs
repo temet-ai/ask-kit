@@ -104,6 +104,7 @@ try {
     assert.deepEqual([n.ref?.commit, n.worktree?.path], [wtHead, wt], q);
   }
   assert.equal(named(`In .claude/worktrees/watch-12 commit ${newHead.slice(0, 9)}, where is shutGate?`).ref?.commit, newHead, "the commit said right after the worktree");
+  assert.equal(named(`You looked at main. Please instead cd ${wt} and say where lightLamp is.`).worktree?.path, wt, "where the last answer looked is not where this one should");
   assert.equal(named("On origin/main (worktree .claude/worktrees/watch-12), where is shutGate?").worktree, undefined, "a ref named first wins");
   for (const q of ["what does watch-12 mean?", "may I delete .claude/worktrees/watch-12-* now?", "where is .claude/worktrees/watch-99?"]) assert.deepEqual(named(q), {}, q);
   assert.deepEqual(refInQuestion(wt, `In ${wt}, where is lightLamp?`), {}, "the session's own worktree is its checkout");

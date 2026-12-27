@@ -54,6 +54,9 @@ const SHA_AFTER_WORDS = new RegExp(`(?:\\b(?:at|on|checkout|as of)|(?:^|[.!?]\\s
 // `git show <sha>:<path>`: the files are to be read at that commit.
 const SHA_SHOWN = /\bshow\s+([0-9a-f]{7,40}):/gi;
 
+// "You looked at main. Please instead ...": where the last answer came from, not where this one should.
+const LOOKED = /\byou(?:\s+(?:only|just|have|had))?\s+(?:looked|answered|searched|checked|read)\s+(?:at|on|in|from)\s+(?:the\s+)?\S+/gi;
+
 /** The other worktrees of the repository that holds `root`, on disk: [{ path, name, head }]. */
 function otherWorktrees(root) {
   const top = tryGit(root, "rev-parse", "--show-toplevel");
@@ -100,7 +103,7 @@ export function worktreeInQuestion(root, question) {
  * worktree }, or the commit said right after it ("in .claude/worktrees/x commit 1a2b3c4").
  */
 export function refInQuestion(root, question) {
-  const q = String(question ?? "");
+  const q = String(question ?? "").replace(LOOKED, (m) => " ".repeat(m.length));
   if (!q.trim()) return {};
   const remotes = remotesOf(root);
   const found = [];
