@@ -13,9 +13,11 @@
 //   prime                 the warm session's first prompt
 //   warm?                 { script, params, notice }: run with no model when a session starts (src/warm.mjs)
 //   answerRules           appended to every question (how to cite)
-//   forQuestion?(question)  per question, before anything runs: { header?, rules?, ref? } or null;
-//                         header heads the answer, rules are appended for the investigator, ref is
-//                         the commit the answer's citations are checked at (code: "at origin/main")
+//   forQuestion?(question, { previous })  per question, before anything runs:
+//                         { header?, rules?, ref?, folders?, carry? } or null; header heads the
+//                         answer, rules are appended for the investigator, ref is the commit the
+//                         answer's citations are checked at (code: "at origin/main"), folders other
+//                         worktrees they may be in, carry what a follow-up is given as `previous`
 //   openWith              which script to start from, for the chat-API loop
 //   askDescription, serverInstructions, replInstructions   the MCP words
 //   fingerprintFiles()    files whose change re-warms

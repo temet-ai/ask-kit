@@ -134,6 +134,13 @@ export function withAt(repo, { push, act }) {
   };
 }
 
+// A file's lines: the newline that ends the last one starts no line of its own.
+const linesIn = (text) => {
+  const lines = text.split("\n");
+  if (lines.length > 1 && lines.at(-1) === "") lines.pop();
+  return lines;
+};
+
 // `noteMissing`: a search or read of a path that does not exist answers with a row that says so and
 // names the nearest ones, instead of throwing away every other result of its cell.
 export function makeRepo({ root, push, noteMissing = false }) {
@@ -327,7 +334,7 @@ export function makeRepo({ root, push, noteMissing = false }) {
       let gone = missing(file);
       if (!gone && noteMissing && fs.statSync(full).isDirectory()) gone = `${rel} IS A FOLDER, it holds ${fs.readdirSync(full).slice(0, 60).join(", ")}`;
       if (gone) return { file: rel, from: 0, to: 0, lines: 0, text: gone, missing: gone };
-      const lines = fs.readFileSync(full, "utf8").split("\n");
+      const lines = linesIn(fs.readFileSync(full, "utf8"));
       const from = Math.max(1, o.from ?? 1);
       const to = Math.min(lines.length, o.to ?? from + 399, from + 399);
       const text = lines
@@ -556,7 +563,7 @@ export function makeRefRepo({ root, ref, push, noteMissing = true, act = true })
         gone = `${rel} IS A FOLDER at ${at.name}, it holds ${held.slice(0, 60).join(", ")}`;
       }
       if (gone) return { file: rel, from: 0, to: 0, lines: 0, text: gone, missing: gone };
-      const lines = text(rel).split("\n");
+      const lines = linesIn(text(rel));
       const from = Math.max(1, o.from ?? 1);
       const to = Math.min(lines.length, o.to ?? from + 399, from + 399);
       const out = lines

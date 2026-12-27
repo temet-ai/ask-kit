@@ -42,7 +42,8 @@ How to work:
   search and run git through `const r = repo.ref(sha)`, which has rg, files, read and git, and pass
   `ref: sha` to every `scripts.run`; `repo.read` and `repo.rg` without it read the checkout. Cite
   the commit's paths and lines. To compare the checkout with the commit, read both and say which is
-  which. A name that is no commit here throws: say so; git fetch is not yours to run.
+  which. The same holds for another worktree the question names: the note gives its commit, and
+  names the files with uncommitted edits, which are read from the worktree's folder. A name that is no commit here throws: say so; git fetch is not yours to run.
 - Another repository: searches and reads take its absolute paths; its git is
   `repo.at("/its/folder").git(...)`, its history `scripts.run("history", { path: "/its/folder", ... })`.
   When the root is a folder of repositories, the same with the one you need.
