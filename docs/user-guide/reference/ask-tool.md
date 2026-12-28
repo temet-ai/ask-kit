@@ -248,8 +248,9 @@ and `path:line-line` against the repository; `<source> <session> #<event>` again
 transcripts, with `#<event>` chained after a comma or "and" taken as the same session). A relative
 path is looked for first in another repository the question or the answer names, by a path inside
 it (`/srv/semaphore-tower/src`) or, in the question, by the folder name of a repository beside this
-one (`semaphore-tower`), then in this repository. When some do not resolve, a line says which, and
-the caller should not rely on those:
+one (`semaphore-tower`), then in this repository. A citation that is the text of a Markdown link
+(`[mod.rs:12](file:///srv/watch/src/mod.rs#L12)`) is looked for in the file the link leads to. When
+some do not resolve, a line says which, and the caller should not rely on those:
 
 ```
 [2 of 7 citations did not resolve: src/x.mjs:900, codex 5ca1ab1e #41]
