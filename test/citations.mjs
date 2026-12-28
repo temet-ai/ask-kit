@@ -138,6 +138,25 @@ fs.writeFileSync(path.join(tower, "src", "tower", "mod.mjs"), "one\ntwo\n");
 assert.deepEqual(await other("See mod.mjs:1.", "semaphore-tower?"), { checked: 1, failed: 1, failedList: ["mod.mjs:1"] }, "two of its files share the name");
 assert.deepEqual(await other("The relay is relay/mod.mjs; it starts at mod.mjs:1.", "semaphore-tower?"), { checked: 1, failed: 0, otherRepo: 1, expanded: 1 }, "the longer path in the answer chooses");
 assert.equal(await full("It is send.mjs:2.", { question: "semaphore-tower: how is a message sent?" }), `It is ${path.join(tower, "src/relay/send.mjs")}:2.`, "absolute, since it is in another repository");
+// ---- a Markdown link says which file its citation means ----
+{
+  const beat = path.join(repo, "src/night/mod.mjs");
+  const linked = `The shift: [mod.mjs:1](file://${beat}#L1), [\`mod.mjs:2\`](${beat}:2) and [mod.mjs:1-2](<src/night/mod.mjs>).`;
+  assert.deepEqual(cite.linkedPaths(linked, "mod.mjs:1"), [beat]);
+  assert.deepEqual(cite.linkedPaths("[a.mjs:1](https://example.com/a.mjs#L1)", "a.mjs:1"), [], "a web address is no file");
+  assert.deepEqual(cite.linkedPaths("[page.mjs:2](file:///srv/(beats)/%5Bid%5D/page.mjs#L2)", "page.mjs:2"), ["/srv/(beats)/[id]/page.mjs"]);
+  assert.equal(await full(linked), linked, "a link's text stays as it is");
+  assert.deepEqual(await short(linked), { checked: 4, failed: 0 }, "three texts and the path:line one link leads to");
+  assert.deepEqual(await short(`[mod.mjs:1](file://${beat}#L1) and [mod.mjs:1](file://${path.join(repo, "src/day/mod.mjs")}#L1)`), { checked: 1, failed: 0 }, "one text, two files, each linked");
+  assert.deepEqual(await short(`[mod.mjs:9](file://${beat}#L9)`), { checked: 1, failed: 1, failedList: ["mod.mjs:9"] }, "the linked file has no such line");
+  assert.deepEqual(await short(`[beat.mjs:2](file://${repo}/src/gone/beat.mjs#L2)`), { checked: 1, failed: 0, expanded: 1 }, "a link that leads nowhere: by its text");
+  const page = `file://${path.join(tower, "src/tower/mod.mjs")}`;
+  assert.deepEqual(await short(`[mod.mjs:2](${page}#L2)`), { checked: 1, failed: 0, otherRepo: 1 }, "in a repository only the link names");
+}
+// A file's absolute path in the answer is the longer path of a shortened one in its repository.
+execFileSync("git", ["init", "-q", repo]);
+assert.equal(await full(`It is ${path.join(repo, "src/day/beat.mjs")}; it ends at beat.mjs:2.`), `It is ${path.join(repo, "src/day/beat.mjs")}; it ends at src/day/beat.mjs:2.`);
+assert.equal(await full(`See ${path.join(repo, "src/night/mod.mjs")}: mod.mjs:1.`), `See ${path.join(repo, "src/night/mod.mjs")}: src/night/mod.mjs:1.`);
 // At the commit the question names, in the repository it names: its checkout has moved on.
 {
   const tgit = (...a) => execFileSync("git", ["-C", tower, "-c", "user.name=Moist von Lipwig", "-c", "user.email=moist@example.com", ...a], { encoding: "utf8" }).trim();

@@ -6,6 +6,7 @@
 //                    the only file in the repository that ends so, else the one of them whose cited
 //                    lines hold the names the answer's own line is about; a tie fails. The reply
 //                    gives the full path in its place, since the caller opens what it is given.
+//                    A citation that is a Markdown link's text is the file the link leads to.
 //                    A relative path is looked for first in the other repositories the question or
 //                    the answer names (by a path inside them, or a repository beside this one by
 //                    its folder name in the question), at the commit the question names when that
@@ -50,6 +51,23 @@ export function pathCitations(text) {
     if (!out.has(key)) out.set(key, { key, file: m[1], from: Math.min(from, to), to: Math.max(from, to) });
   }
   return [...out.values()];
+}
+
+/**
+ * Where a Markdown link whose text is the citation leads: `[mod.rs:12](file:///srv/watch/src/mod.rs#L12)`
+ * says which mod.rs it means. The paths, without `file://` and the line; a web address is none.
+ */
+export function linkedPaths(text, key) {
+  const esc = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const out = new Set();
+  for (const m of String(text).matchAll(new RegExp(`\\[\`?${esc}\`?\\]\\(<?((?:\\([^()\\n]*\\)|[^()<>\\n])+)>?\\)`, "g"))) {
+    let to = m[1].replace(/^file:\/\/(?=\/)/, "").replace(/(?:#.*|:\d+(?:-\d+)?)$/, "");
+    try {
+      to = decodeURIComponent(to);
+    } catch {}
+    if (to && !/^[a-z][\w+.-]*:/i.test(to)) out.add(to);
+  }
+  return [...out];
 }
 
 /** The `<source> <session> #n` citations in `text`: [{ key, source, session, n }], with `#m` after a comma or "and" taken as the same session. */
@@ -137,7 +155,7 @@ export function repoHolding(p) {
 
 /**
  * The repositories other than `root` that the question or the answer names, most named first: the
- * repository that holds each absolute or ~/ path in either, and a repository beside `root` whose
+ * repository that holds each absolute, file:// or ~/ path in either, and a repository beside `root` whose
  * folder name the question says as a word ("why does the semaphore-tower judge skip a commit").
  */
 export function namedRepos(question, answer, root) {
@@ -146,7 +164,7 @@ export function namedRepos(question, answer, root) {
   const add = (r, w = 1) => r && r !== here && n.set(r, (n.get(r) ?? 0) + w);
   const paths = new Map();
   for (const t of [question, answer]) {
-    for (const m of String(t ?? "").matchAll(/(?<![\w.~:/-])(?:~(?=\/)|(?=\/))(\/[\w@.+-]+)+/g)) {
+    for (const m of String(t ?? "").matchAll(/(?:(?<![\w.~:/-])|(?<=\bfile:\/\/))(?:~(?=\/)|(?=\/))(\/[\w@.+-]+)+/g)) {
       const p = m[0].startsWith("~") ? path.join(HOME, m[0].slice(1)) : m[0];
       const top = paths.has(p) ? paths.get(p) : paths.set(p, repoHolding(p)).get(p);
       add(top);
@@ -243,7 +261,6 @@ export async function checkCitations(answer, domain, config, { max = Infinity, b
   // Every file: a listing cut short would miss the one cited, or take a shared name for the only one.
   // Once each: a link would give a file a second name, and the one cited would no longer be the only one.
   const filesOf = () => (files ??= g.repo.files(undefined, { max: Infinity, follow: false }));
-  const named = new Set((String(text).match(NAMED_PATH) ?? []).map(shortOf));
   // The answer's lines a citation stands in: all of them, so one that means two files is not given either.
   const lines = text.split("\n");
   const said = (c) => lines.filter((l) => l.includes(c.key)).join("\n");
@@ -264,6 +281,29 @@ export async function checkCitations(answer, domain, config, { max = Infinity, b
       return { root, said, read, files: async () => (list ??= await (from ? from.files(undefined, { max: Infinity }) : gitFiles(root))) };
     });
   });
+  // The longer paths the answer gives, each relative to the repository that holds it: a file's
+  // absolute path, as a link has it, is no path in a repository, and would match no file.
+  const known = new Set([g.repo?.root, ...roots]);
+  const named = new Set();
+  for (const m of g.repo?.read ? text.matchAll(NAMED_PATH) : []) {
+    const abs = `/${m[0]}`;
+    // "/src/x.mjs" can also be this repository's src/x.mjs.
+    if (text[m.index - 1] !== "/" || fs.existsSync(path.join(disk.root, m[0]))) named.add(shortOf(m[0]));
+    else if (fs.existsSync(abs)) {
+      const root = repoHolding(abs);
+      if (known.has(root)) named.add(path.relative(root, real(abs)));
+    }
+  }
+  // By its link when it has one (its text stays as it is), else, or when a link leads nowhere, by its text.
+  const check = async (c) => {
+    const byText = (x) => resolves(x, g, eventsOf, filesOf, named, others, said);
+    const links = c.file ? linkedPaths(text, c.key) : [];
+    const found = await Promise.all(links.map(async (file) => {
+      const linked = { ...c, file };
+      return (await byText(linked)) || ((await hasLine(linked, file, { repo: disk }).catch(() => false)) && { other: true });
+    }));
+    return found.length && found.every(Boolean) ? { other: found.some((r) => r.other) } : byText(c);
+  };
   let checked = 0;
   let otherRepo = 0;
   const failed = [];
@@ -272,7 +312,7 @@ export async function checkCitations(answer, domain, config, { max = Infinity, b
     const left = deadline - Date.now();
     if (left <= 0) break;
     let timer;
-    const ok = await Promise.race([resolves(c, g, eventsOf, filesOf, named, others, said), new Promise((r) => (timer = setTimeout(() => r(null), left)))]);
+    const ok = await Promise.race([check(c), new Promise((r) => (timer = setTimeout(() => r(null), left)))]);
     clearTimeout(timer);
     if (ok === null) break; // out of time: this one and the rest are left unchecked
     checked++;
