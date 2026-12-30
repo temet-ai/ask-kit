@@ -329,7 +329,7 @@ What each field does:
 | `fingerprintFiles()` | Files whose change re-warms the investigator. The instructions, `api.d.ts` and scripts are included already. List your own code here. |
 
 Fields this example leaves out: `stateKey` (a sub-folder of the state folder, one per repository
-in `code`), `childEnv()` (extra environment for the investigator's server), `beforeCell(globals)`
+in `code`), `childEnv()` (extra environment for the investigator's server), `beforeCell(globals, { timeoutSeconds })`
 (called before each cell), `codexNote` (text added to a Codex warm prompt), `defaultBackend` (a
 backend name that suits this domain). `domains/code/domain.mjs` uses `stateKey` and `childEnv`.
 

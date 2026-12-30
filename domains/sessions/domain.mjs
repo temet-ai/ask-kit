@@ -2,7 +2,7 @@
 // CLI, Gemini CLI, opencode: whichever setup enabled). No proxy and no database, just the files the agents already write.
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { makeHistory, cite } from "../../src/transcripts/index.mjs";
+import { makeHistory, cite, endCellAt } from "../../src/transcripts/index.mjs";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 
@@ -16,6 +16,8 @@ export const domain = {
   apiDoc: path.join(DIR, "api.d.ts"),
   instructions: path.join(DIR, "instructions.md"),
   makeGlobals: ({ push, config }) => ({ history: makeHistory({ sources: config.sources, push }), cite }),
+  // Searches stop short of the cell's own limit, so the cell returns what they found.
+  beforeCell: ({ history }, { timeoutSeconds }) => endCellAt(history, Date.now() + timeoutSeconds * 1000 - Math.min(10_000, timeoutSeconds * 200)),
   prime:
     "Get ready to answer questions about past coding-agent sessions. Call the `help` tool, then run one repl cell: " +
     '`(await scripts.run("recent", { since: 24 })).total`. Then reply with the single word: ready',

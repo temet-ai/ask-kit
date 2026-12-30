@@ -4,7 +4,8 @@ which reads the agents' own transcripts on this machine.
 
 What the transcripts hold:
 
-- Every session of every enabled agent: what the person typed (`user`), what the agent said
+- Every session of every enabled agent: what the person typed (`user`, also while the agent was
+  working), what the agent said
   (`assistant`), each tool call and its result, and context the agent injected (`system`:
   instructions files, reminders, environment blocks; not typed by the person).
 - Different agents name tools differently: Claude Code `Bash`, `Edit`, `Write`; Codex
@@ -18,6 +19,8 @@ How to work:
 - A search result with `searched` covers only the newest sessions (the last 24 hours or 7 days);
   the older ones are being read meanwhile. If it answers the question, answer. If the question is
   about older work, run the same call again: it returns the whole window.
+- Searches in one cell share its time. One with `stoppedEarly` did not read everything: narrow it, or
+  run it alone, before you say that something was not found.
 - Narrow every search by time (`since`, in hours or an ISO date), project or source when the
   question gives one. An unbounded search reads gigabytes.
 - Words in `grep` must all appear in one event. Search for the distinctive words, two or three,

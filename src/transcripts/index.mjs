@@ -8,7 +8,7 @@ import { adapter as opencode } from "./opencode.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import { Worker } from "node:worker_threads";
-import { clip, filesMayMatch, literalOf } from "./common.mjs";
+import { clip, filesMayMatch, literalOf, rarestFirst } from "./common.mjs";
 import { buildDigest, loadDigests, saveDigests, stampOf } from "./digest.mjs";
 import { scrubDeep, scrubSecrets } from "./scrub.mjs";
 import { STATE_ROOT } from "../config.mjs";
@@ -89,9 +89,10 @@ const toMs = (x) => (x == null ? null : typeof x === "number" ? Date.now() - x *
 /**
  * The events of `sessions` that match `spec` ({ words | re: {source, flags}, roles, max, snippet }),
  * as hits. Each session carries `order`, its place in the search, so parts searched apart can be
- * put back in order. Used in this process and in the search workers.
+ * put back in order. Used in this process and in the search workers, which pass `turn` (awaited
+ * before each session, so a newer search can go first) and `progress` (what each session added).
  */
-export async function scanSessions(sessions, spec, deadline = Infinity) {
+export async function scanSessions(sessions, spec, deadline = Infinity, { turn, progress } = {}) {
   const re = spec.re ? new RegExp(spec.re.source, spec.re.flags) : null;
   const words = spec.words ?? [];
   const test = re ? (t) => re.test(t) : (t) => { const l = t.toLowerCase(); return words.every((w) => l.includes(w)); };
@@ -100,6 +101,12 @@ export async function scanSessions(sessions, spec, deadline = Infinity) {
   let scanned = 0;
   let timedOut = false;
   for (const s of sessions) {
+    if (turn) await turn();
+    if (Date.now() > deadline) {
+      timedOut = true;
+      break;
+    }
+    const had = hits.length;
     scanned++;
     for (const e of await parsed(s)) {
       if (!spec.roles.includes(e.role) || !e.text || !test(e.text)) continue;
@@ -110,17 +117,23 @@ export async function scanSessions(sessions, spec, deadline = Infinity) {
         hits.push({ source: s.source, session: s.id, project: s.project, title: scrubSecrets(s.title), i: e.i, ts: e.ts, role: e.role, tool: e.tool, snippet: clip(text.slice(Math.max(0, at - 120)), spec.snippet ?? 240), order: s.order });
       }
     }
-    if (Date.now() > deadline) {
-      timedOut = true;
-      break;
-    }
+    progress?.({ hits: hits.slice(had), total, scanned });
   }
   return { hits, total, scanned, timedOut };
 }
 
 // Search workers, started at the first search with enough sessions to be worth splitting
-// (PARALLEL_FROM) and kept for the life of the process: up to four, one fewer than the cores.
+// (PARALLEL_FROM, or PARALLEL_BYTES of them: a few transcripts can be hundreds of MB each) and
+// kept for the life of the process: up to four, one fewer than the cores.
 const PARALLEL_FROM = 32;
+const PARALLEL_BYTES = 32 * 1024 * 1024;
+// One large transcript can take a worker well past the deadline: this long after it, the search
+// returns what the worker had found.
+const GRACE_MS = 500;
+// When the running REPL cell ends, by history object. Its searches share what is left of the cell:
+// each had its own 40 s, and a cell with several ran into its limit and returned none of them.
+const cellEnds = new WeakMap();
+export const endCellAt = (history, at) => cellEnds.set(history, at);
 // How long a search of a time window runs before it answers from its newest part.
 const QUICK_MS = 1500;
 let pool;
@@ -136,26 +149,39 @@ function searchWorkers() {
       const w = new Worker(new URL("./scan-worker.mjs", import.meta.url), { env });
       // An idle worker does not keep the process alive: it is held (ref) only while it has a job.
       const idle = () => ![...jobs.values()].some((j) => j.w === w) && w.unref();
-      w.on("message", ({ id, result, error }) => {
+      w.on("message", ({ id, part, result, error }) => {
         const job = jobs.get(id);
+        if (part) {
+          if (job) (job.hits.push(...part.hits), (job.total = part.total), (job.scanned = part.scanned));
+          return;
+        }
         jobs.delete(id);
+        clearTimeout(job?.timer);
         idle();
         if (job) error ? job.reject(new Error(error)) : job.resolve(result);
       });
       w.on("error", (e) => {
-        for (const [id, job] of jobs) if (job.w === w) (jobs.delete(id), job.reject(e));
+        for (const [id, job] of jobs) if (job.w === w) (jobs.delete(id), clearTimeout(job.timer), job.reject(e));
         pool = null;
         w.unref();
       });
       w.unref();
+      w.idle = idle;
       return w;
     });
-    const run = (k, sessions, spec, deadline) =>
+    // `rank`: of the searches a worker holds, the highest goes first.
+    const run = (k, sessions, spec, deadline, rank) =>
       new Promise((resolve, reject) => {
         const id = ++seq;
-        jobs.set(id, { resolve, reject, w: list[k] });
+        const job = { resolve, reject, w: list[k], hits: [], total: 0, scanned: 0 };
+        job.timer = setTimeout(() => {
+          jobs.delete(id);
+          list[k].idle();
+          resolve({ hits: job.hits, total: job.total, scanned: job.scanned, timedOut: true });
+        }, Math.max(0, deadline - Date.now()) + GRACE_MS);
+        jobs.set(id, job);
         list[k].ref();
-        list[k].postMessage({ id, sessions, spec, deadline });
+        list[k].postMessage({ id, sessions, spec, deadline, rank });
       });
     return (pool = { size: want, run });
   } catch {
@@ -174,6 +200,7 @@ export function makeHistory({ sources, push = () => {} }) {
   let cache = null;
   // Searches that answered from their newest step and are finishing the rest, by what was asked.
   const wider = new Map();
+  let searches = 0;
   const note = (kind, detail, started, size) => push({ kind, detail, ms: Date.now() - started, size });
 
   async function all() {
@@ -213,7 +240,7 @@ export function makeHistory({ sources, push = () => {} }) {
   // Everything history returns has keys and tokens masked (scrub.mjs): it goes to a model.
   const strip = ({ file, size, ...s }) => ({ ...scrubDeep(s), kb: size != null ? Math.round(size / 1024) : undefined });
 
-  return {
+  const history = {
     sources() {
       return enabled.map((n) => ({ name: n, label: ADAPTERS[n].label, where: ADAPTERS[n].where(), available: ADAPTERS[n].available() }));
     },
@@ -275,6 +302,11 @@ export function makeHistory({ sources, push = () => {} }) {
           out.push(stored[id].d);
           continue;
         }
+        // The cell is about to end: a missing digest costs less than the whole result.
+        if (Date.now() > (cellEnds.get(history) ?? Infinity)) {
+          out.push(null);
+          continue;
+        }
         built++;
         const d = buildDigest(s, await parsed(s));
         stored[id] = { stamp, d };
@@ -299,8 +331,8 @@ export function makeHistory({ sources, push = () => {} }) {
       const max = o.max ?? 100;
       const lit = re ? literalOf(re) : null;
       const needles = re ? (lit ? [lit] : []) : words;
-      // The last 24 hours, the last 7 days and the rest of the window are searched at the same
-      // time. Once the newest part is done, has hits and QUICK_MS have passed while an older part
+      // The last 24 hours, the last 7 days and the rest of the window are searched as three steps.
+      // Once the newest part is done, has hits and QUICK_MS have passed while an older part
       // is still running, its hits are returned with `searched` naming it; the search carries on,
       // and the same call again returns the whole window combined. (o.quickMs is for tests.)
       const quick = o.session ? 0 : (o.quickMs ?? QUICK_MS);
@@ -311,32 +343,50 @@ export function makeHistory({ sources, push = () => {} }) {
         wider.delete(key);
         return rest;
       }
-      const maybe = await filesMayMatch(list.filter((s) => !ADAPTERS[s.source].noPrefilter).map((s) => s.file), needles);
+      const ends = cellEnds.get(history) ?? Infinity;
+      const deadline = Math.min(started + (o.budgetMs ?? 40_000), ends);
       // What the pre-filter used: the word it searched files for and how many files held it.
-      const prefilter = { needle: maybe.needle ?? needles[0] ?? null, listed: maybe.listed ?? null, kept: maybe.size };
-      const cand = list.filter((s) => ADAPTERS[s.source].noPrefilter || maybe.has(s.file)).map((s, order) => ({ ...s, order }));
+      const prefilter = { needle: needles.length ? rarestFirst(needles)[0] : null, listed: null, kept: 0 };
+      if (ends - started < 1000)
+        return Object.assign([], { total: 0, complete: false, scanned: 0, prefilter, stoppedEarly: "not searched: the searches before it used up this cell's time. Run it in a cell of its own" });
       const spec = { words, re: re ? { source: re.source, flags: re.flags } : null, roles, max, snippet: o.snippet };
-      const deadline = started + (o.budgetMs ?? 40_000);
-      // With enough sessions the parsing is shared between the search workers; a part is done when every worker's share of it is.
-      const workers = cand.length >= PARALLEL_FROM ? searchWorkers() : null;
       const join = (parts) => {
         const hits = parts.flatMap((p) => p.hits).sort((a, b) => a.order - b.order || a.i - b.i).slice(0, max).map(({ order, ...h }) => h);
         const total = parts.reduce((n, p) => n + p.total, 0);
         const timedOut = parts.some((p) => p.timedOut);
-        return Object.assign(hits, { total, complete: !timedOut && total <= max, scanned: parts.reduce((n, p) => n + p.scanned, 0), prefilter, ...(timedOut ? { stoppedEarly: "time budget: narrow with since/project/source" } : {}) });
+        return Object.assign(hits, { total, complete: !timedOut && total <= max, scanned: parts.reduce((n, p) => n + p.scanned, 0), prefilter: { ...prefilter }, ...(timedOut ? { stoppedEarly: "time budget: narrow with since/project/source" } : {}) });
       };
-      const search = (sessions) => {
-        if (!workers || !sessions.length) return scanSessions(sessions, spec, deadline).then((r) => [r]);
+      const first = ++searches * 4;
+      // One step: ripgrep names the files that can match, then they are parsed. With enough of them
+      // the parsing is shared between the search workers, and the step is done when every share is.
+      const search = async (list, k, turn) => {
+        await turn;
+        const maybe = await filesMayMatch(list.filter((s) => !ADAPTERS[s.source].noPrefilter).map((s) => s.file), needles, deadline);
+        if (maybe.listed != null) prefilter.listed = (prefilter.listed ?? 0) + maybe.listed;
+        prefilter.kept += maybe.size;
+        const sessions = list.filter((s) => ADAPTERS[s.source].noPrefilter || maybe.has(s.file));
+        return { parts: scan(sessions, first - k, maybe.timedOut) };
+      };
+      const scan = async (sessions, rank, unlisted) => {
+        const cut = unlisted ? [{ hits: [], total: 0, scanned: 0, timedOut: true }] : [];
+        const many = sessions.length >= PARALLEL_FROM || sessions.reduce((n, s) => n + (s.size ?? 0), 0) >= PARALLEL_BYTES;
+        const workers = many ? searchWorkers() : null;
+        if (!workers) return [...cut, await scanSessions(sessions, spec, deadline)];
         const shares = Array.from({ length: workers.size }, () => []);
         for (const s of sessions) shares[workerOf(s, workers.size)].push(s);
         // A worker that fails leaves its share to this process.
-        return Promise.all(shares.map((share, k) => (share.length ? workers.run(k, share, spec, deadline).catch(() => scanSessions(share, spec, deadline)) : { hits: [], total: 0, scanned: 0 })));
+        return [...cut, ...(await Promise.all(shares.map((share, k) => (share.length ? workers.run(k, share, spec, deadline, rank).catch(() => scanSessions(share, spec, deadline)) : { hits: [], total: 0, scanned: 0 }))))];
       };
       const age = (s) => started - Date.parse(s.updatedAt);
+      const ordered = list.map((s, order) => ({ ...s, order }));
       const steps = quick
-        ? [["the last 24 hours", cand.filter((s) => age(s) <= 86400_000)], ["the last 7 days", cand.filter((s) => age(s) > 86400_000 && age(s) <= 7 * 86400_000)], [null, cand.filter((s) => !(age(s) <= 7 * 86400_000))]]
-        : [[null, cand]];
-      const running = steps.map(([, sessions]) => search(sessions));
+        ? [["the last 24 hours", ordered.filter((s) => age(s) <= 86400_000)], ["the last 7 days", ordered.filter((s) => age(s) > 86400_000 && age(s) <= 7 * 86400_000)], [null, ordered.filter((s) => !(age(s) <= 7 * 86400_000))]]
+        : [[null, ordered]];
+      // Ripgrep takes the steps newest first, one after another (it reads the disk as fast as it goes);
+      // each step's parsing starts as soon as its files are named.
+      const listed = [];
+      for (const [k, [, sessions]] of steps.entries()) listed.push(search(sessions, k, listed[k - 1]));
+      const running = listed.map((l) => l.then((r) => r.parts));
       const whole = Promise.all(running).then((parts) => {
         note("grep", String(query), started, parts.flat().reduce((n, p) => n + p.total, 0));
         return join(parts.flat());
@@ -358,6 +408,7 @@ export function makeHistory({ sources, push = () => {} }) {
       return whole;
     },
   };
+  return history;
 }
 
 // A UUIDv7 (Codex) starts with its start time, so 8 hex digits are shared by every session started

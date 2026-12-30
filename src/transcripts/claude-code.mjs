@@ -63,7 +63,13 @@ function events(s, o = {}) {
   const seen = new Set();
   for (const r of parseLines(s.file)) {
     const ts = r.timestamp;
-    if (r.type === "user") {
+    if (r.type === "attachment") {
+      // A message that arrived while the session was working is kept only here, never as a user line:
+      // what the person typed, another session's mail, a finished background task.
+      const a = r.attachment;
+      const text = a?.type === "queued_command" ? textOf(a.prompt) : "";
+      if (text) push({ ts, role: a.isMeta || INJECTED.test(text) ? "system" : "user", text });
+    } else if (r.type === "user") {
       const c = r.message?.content;
       if (typeof c === "string") {
         push({ ts, role: r.isMeta || INJECTED.test(c) ? "system" : "user", text: c });

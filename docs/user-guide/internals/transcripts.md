@@ -122,13 +122,17 @@ all call `sessions()`, so they write this cache too.
   needle in turn, and a last ripgrep keeps the files with one raw line holding the three rarest
   needles in any order (one pattern of their six orders); a fourth needle is left to the event
   check. Reading each candidate whole in JavaScript took 20 s over 865 files; this takes about one.
-  From 32 candidate sessions on, parsing is shared between search workers (`scan-worker.mjs`, up to
+  From 32 candidate sessions or 32 MB of them on, parsing is shared between search workers (`scan-worker.mjs`, up to
   four threads): a session always goes to the same worker, which keeps
-  its own parse cache, and the parts are put back in order. A search over a time window reads the last 24 hours, the
-  last 7 days and the rest at the same time: once the newest part is
+  its own parse cache, and the parts are put back in order. Between two sessions a worker goes on
+  with the newest search it holds. A search over a time window reads the last 24 hours, the
+  last 7 days and the rest as three steps, ripgrep naming the files of the newest first: once the newest part is
   done, has hits and 1.5 s have passed while an older part is still running, its hits are
   returned with `.searched` and `.older`; the search carries on, and the same call again returns
-  the whole window combined. Without ripgrep, with `ASK_KIT_NO_RG=1`, or when a batch fails, `fileMayMatch` runs
+  the whole window combined. The budget (`budgetMs`, 40 s) covers ripgrep and parsing; at its end the
+  search returns what it found with `.stoppedEarly`, half a second later at most when a worker is
+  inside a large transcript. In the REPL the `sessions` domain's `beforeCell` also ends every search
+  10 s before the cell's limit (`endCellAt`), so the searches of one cell share its time. Without ripgrep, with `ASK_KIT_NO_RG=1`, or when a batch fails, `fileMayMatch` runs
   on every file. A file that fails is skipped. A `RegExp` with no literal, or an adapter with
   `noPrefilter`, skips it. The result's `.prefilter` is `{needle, listed, kept}`. Otherwise the
   adapter parses the file (or the cache answers) and each event of the wanted roles is
@@ -154,7 +158,9 @@ all call `sessions()`, so they write this cache too.
   (`<command-name>`, `<system-reminder>`, `<local-command-stdout>` and others), or with `isMeta`
   set, becomes `system`; other user text becomes `user`; a `tool_result` block becomes
   `tool_result` with `ok: !is_error`. Assistant `text` blocks become `assistant`, `tool_use` blocks
-  become `tool_call` with `input`. Thinking blocks and non-message lines are not read.
+  become `tool_call` with `input`. An `attachment` line of type `queued_command`, a message that
+  arrived while the session was working, becomes `user`, or `system` by the same rule as a user
+  line. Thinking blocks and other lines are not read.
 - **Usage:** `usage` is summed per model, counting each `message.id` once (`calls`, `input`,
   `cacheRead`, `cacheWrite`, `output`).
 
