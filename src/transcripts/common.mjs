@@ -234,13 +234,20 @@ export function fileMayMatch(file, needles) {
  * file is then checked by `fileMayMatch`, so the result equals the JS prefilter's. File paths go
  * as arguments in batches under the Windows command-line limit, never through a shell. Without
  * ripgrep (or with ASK_KIT_NO_RG=1, or if a batch fails) the JS prefilter runs on those files.
+ * At `deadline` it stops and sets `.timedOut`: files not looked at by then are left out.
  */
-export async function filesMayMatch(files, needles) {
+export async function filesMayMatch(files, needles, deadline = Infinity) {
   if (!needles.length) return new Set(files);
   const rg = process.env.ASK_KIT_NO_RG ? null : rgPath();
   const out = new Set();
+  const late = () => Date.now() >= deadline && (out.timedOut = true);
+  // What ripgrep may still take; 0 is no limit to execFile. One stopped by it names no files.
+  const limit = () => (deadline === Infinity ? 0 : Math.max(1, deadline - Date.now()));
   const viaJs = (list) => {
-    for (const f of list) if (fileMayMatch(f, needles)) out.add(f);
+    for (const f of list) {
+      if (late()) return;
+      if (fileMayMatch(f, needles)) out.add(f);
+    }
   };
   if (!rg) {
     viaJs(files);
@@ -270,7 +277,8 @@ export async function filesMayMatch(files, needles) {
   // The files of `batch` holding `form`, or null when ripgrep failed on it.
   const holding = (form, batch) =>
     new Promise((resolve) => {
-      execFile(rg, ["-l", "-i", "-F", "-a", "--no-config", "--no-messages", "--null", "-e", form, "--", ...batch], { maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (err, stdout) => {
+      execFile(rg, ["-l", "-i", "-F", "-a", "--no-config", "--no-messages", "--null", "-e", form, "--", ...batch], { maxBuffer: 64 * 1024 * 1024, windowsHide: true, timeout: limit() }, (err, stdout) => {
+        if (err && late()) return resolve([]);
         // exit 1 is "no file matched"; anything else is a failure for this batch.
         if (err && err.code !== 1) return resolve(null);
         const known = new Set(batch);
@@ -281,6 +289,7 @@ export async function filesMayMatch(files, needles) {
   // each file whole) runs only on files that hold every word somewhere.
   let left = [];
   for (const batch of batchesOf(files)) {
+    if (late()) break;
     const listed = await holding(forms[0], batch);
     if (listed === null) viaJs(batch);
     else {
@@ -290,7 +299,7 @@ export async function filesMayMatch(files, needles) {
   }
   for (const form of forms.slice(1)) {
     const next = [];
-    for (const batch of batchesOf(left)) next.push(...((await holding(form, batch)) ?? batch));
+    for (const batch of batchesOf(left)) if (!late()) next.push(...((await holding(form, batch)) ?? batch));
     left = next;
   }
   if (needles.length === 1) {
@@ -303,8 +312,10 @@ export async function filesMayMatch(files, needles) {
   const orders = (list) => (list.length < 2 ? [list] : list.flatMap((w, i) => orders([...list.slice(0, i), ...list.slice(i + 1)]).map((rest) => [w, ...rest])));
   const sameLine = orders(forms.slice(0, 3).map(esc)).map((o) => o.join(".*")).join("|");
   for (const batch of batchesOf(left)) {
+    if (late()) break;
     const listed = await new Promise((resolve) => {
-      execFile(rg, ["-l", "-i", "-a", "--no-config", "--no-messages", "--null", "-e", sameLine, "--", ...batch], { maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (err, stdout) => {
+      execFile(rg, ["-l", "-i", "-a", "--no-config", "--no-messages", "--null", "-e", sameLine, "--", ...batch], { maxBuffer: 64 * 1024 * 1024, windowsHide: true, timeout: limit() }, (err, stdout) => {
+        if (err && late()) return resolve([]);
         if (err && err.code !== 1) return resolve(null);
         const known = new Set(batch);
         resolve(String(stdout).split("\0").filter((f) => f && known.has(f)));

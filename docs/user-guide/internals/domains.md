@@ -87,7 +87,7 @@ this table is complete for the code on `main`, with the file that reads each one
 | `apiDoc` | `server.mjs` (`helpText`) | Path of the typed API. `help` returns it after the script list. |
 | `instructions` | `ask.mjs`, `server.mjs` | Path of the system prompt. |
 | `makeGlobals({push, config, act})` | `server.mjs` | Returns the REPL's service globals. `push(call)` records a call in the cell's journal entry. `config` is the parsed `config.json`. `act` is false only when the caller passed `act: false`: leave out the globals that change things then (`code` wraps `repo` in `readOnly`). |
-| `beforeCell(globals)` | `server.mjs` (`runCell`) | Optional. Runs before every cell. Neither built-in domain defines it. |
+| `beforeCell(globals, { timeoutSeconds })` | `server.mjs` (`runCell`) | Optional. Runs before every cell. `sessions` uses it to end its searches before the cell's own limit. |
 | `prime` | `ask.mjs` | First prompt of the warm session. |
 | `warm` | `src/warm.mjs` | Optional. `{ script, params, notice }`: a script run with no model when a session starts (the plugin's async SessionStart hook) and by `ask-kit warm`. `code` sets `{ script: "map", params: { warm: true } }`, which builds the code map. A kit sets it with `[warm]` in its manifest. |
 | `answerRules` | `ask.mjs` | Appended to every question. |

@@ -43,7 +43,8 @@ declare const history: {
   // Tokens by model, as the agent recorded them.
   usage(ref: string | Session): Promise<Record<string, { calls?: number; input: number; cacheRead: number; cacheWrite: number; output: number; premiumRequests?: number; costUsd?: number }>>;
   // Words (all must appear in one event, any case) or a RegExp. Default roles: user, assistant, tool_call, tool_result.
-  // Narrow with a window: an unbounded search reads every transcript. Stops at a 40 s budget.
+  // Narrow with a window: an unbounded search reads every transcript. Stops at a 40 s budget, or when the cell's
+  // time is nearly up, and returns what it found with `.stoppedEarly`.
   // Files are pre-filtered by the rarest word (or a literal the RegExp requires); `.prefilter` says which.
   // Parsed events stay in memory between cells, so a repeat search over the same sessions parses nothing.
   // A slow search over a time window answers from its newest sessions first: `.searched` names what it covers (the last

@@ -106,7 +106,7 @@ file (name: lowercase letters, digits and dashes) that loads before the next cel
 1. **Queue.** The `repl` handler chains each call onto `queue`, so cells in one REPL run one at a
    time.
 2. **Refresh.** `refreshScripts()`, reset `cellCalls`, `cellScripts` and `logs`, and call the
-   domain's optional `beforeCell(GLOBALS)`.
+   domain's optional `beforeCell(GLOBALS, { timeoutSeconds })`.
 3. **Rewrite.** `rewriteCell(code)` returns `{ script, declared }`.
 4. **Run.** `vm.runInContext(script, context, { filename: "cell.js" })` returns a promise. It is
    raced against a timer that rejects with `cell timed out after Ns`.

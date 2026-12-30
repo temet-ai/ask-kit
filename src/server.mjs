@@ -365,7 +365,7 @@ async function runCell(code, maxChars, timeoutSeconds) {
   cellImages = [];
   logs = [];
   cellMaxChars = maxChars;
-  DOMAIN.beforeCell?.(GLOBALS);
+  DOMAIN.beforeCell?.(GLOBALS, { timeoutSeconds });
   const started = Date.now();
   let ok = true;
   let value;
