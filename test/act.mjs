@@ -133,6 +133,14 @@ await assert.rejects(cro.run("node", "-v"), /repo\.run is off in this ask/);
 // It names what reads instead: sessions ran ls, wc -l and pwd in read-only asks and lost the cell.
 await assert.rejects(cro.run("wc", "-l", "roster.txt"), /repo\.read\(file\) \(its `lines` is the line count; on a folder it lists/);
 assert.match(await cro.git("show", "--stat", "HEAD"), /roster\.txt/);
+// Commands that change the repository in some forms run in the forms that only list. Sessions ran
+// `branch -a` and `worktree list` in read-only asks and lost every other result of the cell.
+for (const args of [["branch", "-a"], ["branch", "-a", "--no-merged"], ["branch", "--sort", "-committerdate", "--format=%(refname:short)"], ["branch", "--contains", "HEAD"], ["branch", "--list", "watch*"], ["tag"], ["tag", "-l", "v*"], ["worktree", "list", "--porcelain"], ["stash", "list"], ["remote", "-v"], ["cherry", "HEAD", "HEAD"]])
+  assert.equal(typeof (await cro.git(...args)), "string", `reads: git ${args.join(" ")}`);
+const refsBefore = await cro.git("for-each-ref");
+for (const args of [["branch", "night-watch"], ["branch", "--sort=refname", "night-watch"], ["branch", "--sort", "refname", "night-watch"], ["branch", "-v", "night-watch"], ["branch", "-D", "night-watch"], ["branch", "--del", "night-watch"], ["branch", "-avD", "night-watch"], ["branch", "--list", "-m", "night-watch"], ["tag", "v1"], ["tag", "-d", "v1"], ["worktree", "add", "../night"], ["worktree", "prune"], ["stash"], ["stash", "drop"], ["remote", "add", "yard", "https://example.com/yard"], ["remote", "-v", "update"]])
+  await assert.rejects(cro.git(...args), /is off in this ask/, `changes something: git ${args.join(" ")}`);
+assert.equal(await cro.git("for-each-ref"), refsBefore, "no branch or tag was made");
 assert.equal(typeof code.makeGlobals({ push: () => {}, config: {}, act: true }).repo.write("rw.txt", "x").bytes, "number");
 fs.rmSync(path.join(roster, "rw.txt"));
 

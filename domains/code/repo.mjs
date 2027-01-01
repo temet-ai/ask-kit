@@ -53,9 +53,36 @@ const globsOf = (glob) => [].concat(glob ?? []).filter((g) => g && !/^(\.\/)?(\*
 
 // What a repository client keeps in an ask sent with act: false: searches,
 // reads and the git commands that only read. write, edit and run throw, and say so.
-export const READ_GIT = new Set(["log", "show", "diff", "blame", "status", "ls-files", "ls-tree", "rev-parse", "rev-list", "grep", "shortlog", "describe", "cat-file", "merge-base", "name-rev", "for-each-ref", "whatchanged"]);
+export const READ_GIT = new Set(["log", "show", "diff", "blame", "status", "ls-files", "ls-tree", "rev-parse", "rev-list", "grep", "shortlog", "describe", "cat-file", "merge-base", "name-rev", "for-each-ref", "whatchanged", "cherry"]);
 // Options of those commands that write a file or start another program.
 const GIT_WRITES = /^(--output|--open-files-in-pager|-O|--ext-diff)/;
+
+// `git branch` and `git tag` list when they are given no name, or an option that asks for a list, and
+// otherwise make what they name. An option not known here may change something.
+const LIST_TAKES_VALUE = /^--(sort|format|points-at)$/;
+const LIST_ASKED = /^(-l|--list|--(no-)?(contains|merged)(=.*)?|--points-at(=.*)?)$/;
+const LIST_OPTION = /^(-[arvil]+|--(all|remotes|verbose|show-current|ignore-case|omit-empty|(no-)?(color|column|abbrev)(=.*)?|(sort|format)(=.*)?))$/;
+function onlyLists(args) {
+  let asked = false;
+  let named = false;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (LIST_ASKED.test(a)) asked = true;
+    else if (!a.startsWith("-")) named = true;
+    else if (!LIST_OPTION.test(a)) return false;
+    if (LIST_TAKES_VALUE.test(a)) i++;
+  }
+  return asked || !named;
+}
+// Commands that read in some forms and change the repository in others: the forms that read.
+const READ_FORMS = {
+  branch: onlyLists,
+  tag: onlyLists,
+  worktree: ([what]) => what === "list",
+  stash: ([what]) => what === "list" || what === "show",
+  remote: ([what, ...more]) => what === undefined || (what === "-v" && !more.length) || what === "get-url",
+};
+const gitReads = (sub, args) => READ_GIT.has(sub) || (Object.hasOwn(READ_FORMS, sub) && READ_FORMS[sub](args));
 
 /** The message an acting call gives in a read-only ask. */
 export const offInThisAsk = (what) =>
@@ -72,7 +99,8 @@ export function readOnly(repo, name = "repo") {
   return {
     ...repo,
     git(sub, ...args) {
-      if (!READ_GIT.has(String(sub))) return Promise.reject(new Error(offInThisAsk(`${name}.git("${sub}")`) + ` Read-only git here: ${[...READ_GIT].join(", ")}.`));
+      if (!gitReads(String(sub), args.map(String)))
+        return Promise.reject(new Error(offInThisAsk(`${name}.git("${sub}")`) + ` Read-only git here: ${[...READ_GIT].join(", ")}; and where they only list, branch, tag, worktree list, stash list, remote -v.`));
       const bad = args.map(String).find((a) => GIT_WRITES.test(a));
       if (bad) return Promise.reject(new Error(offInThisAsk(`git ${sub} ${bad}`)));
       return repo.git(sub, ...args);
